@@ -1,0 +1,181 @@
+/** Alle Beträge sind ganze Cent, alle Tage sind Text im Format JJJJ-MM-TT. */
+
+export type AccountType = 'giro' | 'spar' | 'kreditkarte' | 'depot' | 'darlehen' | 'bar' | 'sonstige';
+
+export type AccountSource =
+  | { kind: 'bank'; provider: 'finapi'; connectionId: number; remoteId: number }
+  | { kind: 'manuell' }
+  | { kind: 'demo' };
+
+export interface Account {
+  id: string;
+  name: string;
+  bankName: string;
+  type: AccountType;
+  currency: string;
+  iban?: string;
+  holder?: string;
+  group: string;
+  inTotal: boolean;
+  /** Bankkonten: Saldo laut Bank. Manuelle Konten: Anfangssaldo, zu dem die Umsätze addiert werden. */
+  balance: number;
+  overdraft?: number;
+  updatedAt?: string;
+  source: AccountSource;
+}
+
+export interface Split {
+  id: string;
+  amount: number;
+  categoryId?: string;
+  note?: string;
+}
+
+export interface Tx {
+  id: string;
+  accountId: string;
+  remoteId?: number;
+  date: string;
+  valueDate: string;
+  amount: number;
+  currency: string;
+  name: string;
+  purpose: string;
+  iban?: string;
+  bic?: string;
+  bookingText?: string;
+  endToEndId?: string;
+  mandateId?: string;
+  creditorId?: string;
+  categoryId?: string;
+  /** Von Hand gesetzte Kategorien werden von Regeln nie überschrieben. */
+  categoryBy?: 'regel' | 'hand';
+  note?: string;
+  done: boolean;
+  splits?: Split[];
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  parentId?: string;
+  /** Platz in der Farbpalette, 0 bis 7. */
+  color: number;
+  inReports: boolean;
+}
+
+export type RuleField = 'name' | 'zweck' | 'iban' | 'buchungstext' | 'glaeubiger' | 'betrag' | 'alles';
+export type RuleOp = 'enthaelt' | 'ist' | 'muster' | 'regex' | 'groesser' | 'kleiner';
+
+export interface Condition {
+  field: RuleField;
+  op: RuleOp;
+  value: string;
+}
+
+export interface Rule {
+  id: string;
+  categoryId: string;
+  mode: 'alle' | 'eine';
+  conditions: Condition[];
+}
+
+export type BudgetPeriod = 'monat' | 'quartal' | 'jahr';
+
+export interface Budget {
+  id: string;
+  categoryId: string;
+  amount: number;
+  period: BudgetPeriod;
+}
+
+export type PaymentKind = 'ueberweisung' | 'dauerauftrag' | 'lastschrift';
+export type Frequency = 'MONTHLY' | 'EVERY_TWO_MONTHS' | 'QUARTERLY' | 'SEMI_ANNUAL' | 'ANNUAL';
+
+export interface Order {
+  name: string;
+  iban: string;
+  amount: number;
+  purpose: string;
+  endToEndId?: string;
+  mandateId?: string;
+  mandateDate?: string;
+}
+
+export interface PaymentFields {
+  kind: PaymentKind;
+  accountId: string;
+  orders: Order[];
+  instant: boolean;
+  /** Ausführungstag; bei Daueraufträgen der erste Tag. */
+  date?: string;
+  endDate?: string;
+  frequency?: Frequency;
+  creditorId?: string;
+  debitType?: 'BASIC' | 'B2B';
+  sequence?: 'OOFF' | 'FRST' | 'RCUR' | 'FNAL';
+}
+
+/**
+ * entwurf: liegt im Ausgang. freigabe: Freigabeseite ist offen. gesendet: von der Bank angenommen.
+ * fehler: abgelehnt. unklar: Ergebnis unbekannt, darf nicht ungeprüft erneut gesendet werden.
+ */
+export type PaymentStatus = 'entwurf' | 'freigabe' | 'gesendet' | 'fehler' | 'unklar';
+
+export interface Payment extends PaymentFields {
+  id: string;
+  createdAt: string;
+  status: PaymentStatus;
+  message?: string;
+  formId?: string;
+  remoteId?: number;
+  bankStatus?: string;
+}
+
+export interface Template extends PaymentFields {
+  id: string;
+  title: string;
+}
+
+export interface Holding {
+  id: string;
+  accountId: string;
+  name: string;
+  isin?: string;
+  wkn?: string;
+  quantity: number;
+  quote?: number;
+  quoteCurrency?: string;
+  quoteDate?: string;
+  entryQuote?: number;
+  value: number;
+  profit?: number;
+}
+
+export interface Statement {
+  id: string;
+  accountId: string;
+  name: string;
+  date: string;
+  size: number;
+}
+
+export interface Settings {
+  autoLockMinutes: number;
+  syncOnOpen: boolean;
+}
+
+export interface Data {
+  version: 1;
+  accounts: Account[];
+  transactions: Tx[];
+  categories: Category[];
+  rules: Rule[];
+  budgets: Budget[];
+  payments: Payment[];
+  templates: Template[];
+  holdings: Holding[];
+  statements: Statement[];
+  settings: Settings;
+  lastSync?: string;
+}

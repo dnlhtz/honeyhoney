@@ -1,0 +1,213 @@
+/**
+ * Klickt die gebaute App durch: Demo, eigenes Konto, finAPI gegen den nachgestellten Server.
+ * Braucht Playwright (npm i -g playwright) und unter Linux einen Bildschirm (xvfb-run).
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startFakeFinapi, tx } from './fake-finapi.mjs';
+
+const require = createRequire(import.meta.url);
+const { _electron } = require('playwright');
+const PASSWORD = 'ein langes Passwort';
+const dir = mkdtempSync(join(tmpdir(), 'honey-app-'));
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const server = await startFakeFinapi();
+const errors = [];
+
+async function launch(name) {
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env: { ...process.env, HONEY_DIR: join(dir, name), HONEY_FINAPI: server.url } });
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  return { app, page };
+}
+const shot = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
+const create = async (page) => {
+  await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
+  await page.getByLabel('Passwort wiederholen').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Tresor anlegen' }).click();
+};
+const answerSave = (app, path) => app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, path);
+const step = async (name, work) => { await work(); console.log('ok  ', name); };
+
+try {
+  const { app, page } = await launch('demo');
+  const side = page.getByRole('navigation');
+  await step('Tresor anlegen und Demodaten laden', async () => {
+    await shot(page, '01-tresor');
+    await create(page);
+    await page.getByRole('button', { name: 'Mit Demodaten umsehen' }).click();
+    await page.locator('.tx').first().waitFor();
+    await shot(page, '02-umsaetze');
+  });
+  await step('Suchen, auswählen, Notiz, Kategorie', async () => {
+    await page.getByRole('searchbox').fill('hausverwaltung >500');
+    await page.getByText(/^\d+ Umsätze, zusammen/).waitFor();
+    await page.locator('.tx').first().click();
+    await page.getByLabel('Notiz').fill('geprüft');
+    await page.getByLabel('Kategorie', { exact: true }).selectOption({ label: '\u2003Energie'.replace('Energie', 'Strom und Heizung') });
+    await page.getByText('Wieder automatisch zuordnen').waitFor();
+    await shot(page, '03-detail');
+  });
+  await step('Umsatz aufteilen', async () => {
+    await page.getByRole('button', { name: 'Aufteilen', exact: true }).click();
+    await page.getByLabel('Betrag Teil 1').fill('900');
+    await page.getByText(/Noch 80,00/).waitFor();
+    await page.getByLabel('Betrag Teil 2').fill('80');
+    await page.getByRole('button', { name: 'Aufteilung speichern' }).click();
+    await page.getByText('Aufgeteilt in 2').waitFor();
+  });
+  await step('Export als CSV', async () => {
+    const path = join(dir, 'export.csv');
+    await answerSave(app, path);
+    await page.getByLabel('Exportieren').selectOption('csv');
+    await page.getByText('Datei gesichert').waitFor();
+    const rows = readFileSync(path, 'utf8').trim().split('\r\n');
+    assert.ok(rows.some((r) => r.includes('-900,00')) && rows.some((r) => r.includes('-80,00')));
+  });
+  await step('Auswertung, Budgets, Kategorien', async () => {
+    await side.getByRole('button', { name: 'Auswertung' }).click();
+    await page.getByLabel('Zeitraum', { exact: true }).selectOption('jahr');
+    await page.getByRole('heading', { name: 'Regelmäßige Abbuchungen' }).waitFor();
+    await shot(page, '04-auswertung');
+    await page.locator('.view.scroll').evaluate((el) => el.scrollTo(0, 560));
+    await shot(page, '05-auswertung-unten');
+    await side.getByRole('button', { name: 'Budgets' }).click();
+    await page.getByRole('meter').first().waitFor();
+    await shot(page, '06-budgets');
+    await side.getByRole('button', { name: 'Kategorien und Regeln' }).click();
+    await page.getByRole('button', { name: 'Regel anlegen' }).click();
+    await page.getByLabel('Wert').fill('Kaufhaus');
+    await page.getByLabel('Kategorie').last().selectOption('einkauf');
+    await page.getByText(/Passt zurzeit auf [1-9]\d* Umsätze/).waitFor();
+    await shot(page, '07-regel');
+    await page.getByRole('button', { name: 'Regel speichern' }).click();
+  });
+  await step('Demo-Überweisung geht an keine Bank', async () => {
+    await side.getByRole('button', { name: 'Zahlungen' }).click();
+    await page.getByRole('button', { name: 'Überweisung', exact: true }).click();
+    await page.getByLabel(/Rechnung oder Girocode/).fill('Zahlungsempfänger: Malerei Bunt\nIBAN DE89 3704 0044 0532 0130 00\nRechnungsbetrag: 119,00 €\nVerwendungszweck: RE-17');
+    assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), 'Malerei Bunt');
+    await shot(page, '08-ueberweisung');
+    await page.getByRole('button', { name: /119,00.*senden/ }).click();
+    await page.getByText('Demo: Dieser Auftrag ging an keine Bank.').waitFor();
+    await shot(page, '09-zahlungen');
+  });
+  await step('Depot', async () => {
+    await side.getByRole('button', { name: /^Depot/ }).click();
+    await page.getByText('Weltaktien Index ETF (Beispiel)').waitFor();
+    await shot(page, '10-depot');
+  });
+  await step('PDF ablegen und ansehen', async () => {
+    await side.getByRole('button', { name: 'Kontoauszüge' }).click();
+    const pdf = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>';
+    await page.getByTestId('pdf').setInputFiles({ name: 'Auszug 1.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf) });
+    await page.getByRole('button', { name: 'Auszug 1' }).click();
+    await page.locator('iframe.pdf').waitFor();
+    await page.waitForTimeout(800);
+    await shot(page, '11-pdf');
+    await page.getByRole('button', { name: 'Schließen', exact: true }).click();
+  });
+  await step('Dunkle Darstellung', async () => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await side.getByRole('button', { name: 'Alle Konten' }).click();
+    await shot(page, '12-dunkel');
+    await side.getByRole('button', { name: 'Auswertung' }).click();
+    await shot(page, '13-dunkel-auswertung');
+    await page.emulateMedia({ colorScheme: 'light' });
+  });
+  await step('Sperren, falsches Passwort, Daten wieder da', async () => {
+    await side.getByRole('button', { name: 'Einstellungen' }).click();
+    await shot(page, '14-einstellungen');
+    await page.getByRole('button', { name: 'Jetzt sperren' }).click();
+    await page.getByLabel('Passwort', { exact: true }).fill('stimmt nicht');
+    await page.getByRole('button', { name: 'Öffnen', exact: true }).click();
+    await page.getByText('Das Passwort stimmt nicht.').waitFor();
+    await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
+    await page.getByRole('button', { name: 'Öffnen', exact: true }).click();
+    await page.getByRole('searchbox').fill('notiz:geprüft');
+    await page.getByText('Aufgeteilt in 2').waitFor();
+  });
+  await app.close();
+
+  const real = await launch('bank');
+  const p = real.page;
+  const nav = p.getByRole('navigation');
+  await step('Eigenes Konto führen und CSV importieren', async () => {
+    await create(p);
+    await p.getByRole('main').getByRole('button', { name: 'Konto hinzufügen' }).click();
+    await p.getByRole('button', { name: /Konto von Hand führen/ }).click();
+    await p.getByRole('button', { name: 'Konto anlegen' }).click();
+    await nav.getByRole('button', { name: /^Bargeld/ }).click();
+    await p.getByRole('button', { name: 'Umsatz eintragen' }).click();
+    await p.getByLabel('Betrag').fill('12,50');
+    await p.getByLabel('Name').fill('Eisdiele');
+    await p.getByRole('button', { name: 'Speichern' }).click();
+    const csv = { name: 'x.csv', mimeType: 'text/csv', buffer: Buffer.from('Datum;Name;Betrag\n01.02.2026;Kiosk;-2,50\n') };
+    await p.getByTestId('import').setInputFiles(csv);
+    await p.getByText('1 Umsätze aus CSV importiert').waitFor();
+    await p.getByTestId('import').setInputFiles(csv);
+    await p.getByText('Alle Umsätze aus der Datei sind schon da.').waitFor();
+    await nav.getByRole('button', { name: /^Bargeld.*−15,00/ }).waitFor();
+  });
+  await step('finAPI-Zugang prüfen und Bank verbinden', async () => {
+    await nav.getByRole('button', { name: 'Einstellungen' }).click();
+    await p.getByLabel('Client-ID').fill('test-client');
+    await p.getByLabel('Client-Secret').fill('falsch');
+    await p.getByRole('button', { name: 'Prüfen und speichern' }).click();
+    await p.getByText(/kennt diese Client-ID/).waitFor();
+    await p.getByLabel('Client-Secret').fill('test-secret');
+    await p.getByRole('button', { name: 'Prüfen und speichern' }).click();
+    await p.getByText('finAPI-Zugang geprüft und gespeichert').waitFor();
+    await nav.getByRole('button', { name: 'Konto hinzufügen' }).click();
+    await p.getByRole('button', { name: /Bank verbinden/ }).click();
+    await nav.getByRole('button', { name: /^Testkonto.*1\.234,56/ }).click();
+    await p.getByText('Firma Zwei').waitFor();
+  });
+  await step('Neue Umsätze abrufen', async () => {
+    server.state.transactions.push(tx(4, '2026-01-09', -8, 'Neuer Laden', 'Nachzügler'));
+    await nav.getByRole('button', { name: 'Umsätze abrufen' }).click();
+    await p.getByText('Neuer Laden').waitFor();
+  });
+  await step('Überweisung über finAPI; unklares Ergebnis wird nicht erneut gesendet', async () => {
+    server.state.formResult = 'IN_PROGRESS';
+    await nav.getByRole('button', { name: 'Zahlungen' }).click();
+    await p.getByRole('button', { name: 'Überweisung', exact: true }).click();
+    await p.getByLabel('Name', { exact: true }).fill('Malerei Bunt');
+    await p.getByLabel('Betrag', { exact: true }).fill('19,99');
+    await p.getByLabel('IBAN', { exact: true }).fill('DE89370400440532013000');
+    await p.getByRole('button', { name: /19,99.*senden/ }).click();
+    await p.getByText('Mach im Browser weiter.').waitFor();
+    await shot(p, '15-freigabe');
+    await p.getByRole('button', { name: 'Nicht mehr warten' }).click();
+    await p.getByText(/Ergebnis unklar/).waitFor();
+    assert.equal(await p.getByRole('button', { name: 'Senden', exact: true }).count(), 0);
+    server.state.formResult = 'COMPLETED';
+    await p.getByRole('button', { name: 'Status prüfen' }).click();
+    await p.getByText('Bei der Bank in Arbeit').waitFor();
+    server.state.paymentStatus = 'SUCCESSFUL';
+    await nav.getByRole('button', { name: 'Umsätze abrufen' }).click();
+    await p.getByText('Von der Bank angenommen').waitFor();
+  });
+  await step('Bank trennen', async () => {
+    await nav.getByRole('button', { name: /^Testkonto/ }).dblclick();
+    await p.getByRole('button', { name: 'Bank trennen' }).click();
+    await p.getByRole('button', { name: /Alle 2 Konten dieser Bank entfernen/ }).click();
+    await nav.getByRole('button', { name: /^Testkonto/ }).waitFor({ state: 'detached' });
+  });
+  await real.app.close();
+  assert.deepEqual(errors, []);
+  console.log('Alles in Ordnung');
+} catch (e) {
+  console.error(e, errors);
+  process.exitCode = 1;
+} finally {
+  server.close();
+  setTimeout(() => process.exit(), 500);
+}
