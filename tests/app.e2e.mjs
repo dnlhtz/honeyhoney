@@ -204,7 +204,10 @@ try {
     assert.equal(await call('konten_auflisten', {}), 401);
     await page.getByLabel(/Assistenten wie Claude dürfen/).uncheck();
     await page.getByLabel('Für Claude Code im Terminal').waitFor({ state: 'detached' });
-    await assert.rejects(fetch(mcp, { method: 'POST' }));
+    // Die Oberfläche zeigt die Einstellung sofort, der Server endet einen Augenblick später.
+    const stopped = () => fetch(mcp, { method: 'POST' }).then(() => false, () => true);
+    for (let i = 0; i < 30 && !(await stopped()); i++) await page.waitForTimeout(100);
+    assert.ok(await stopped());
   });
   await step('Sperren, falsches Passwort, Daten wieder da', async () => {
     await side.getByRole('button', { name: 'Einstellungen' }).click();
