@@ -203,6 +203,8 @@ export interface Settings {
   syncOnOpen: boolean;
   /** Kurse beim Öffnen der Wertpapiere abrufen. Fehlt die Angabe, gilt ja. */
   fetchQuotes?: boolean;
+  /** Assistenten dürfen über MCP lesen und sortieren. */
+  mcp?: boolean;
 }
 
 export interface Data {

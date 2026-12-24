@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { McpInfo } from '../main/api.ts';
 import { api, useStore } from './state.tsx';
 import { ConfirmButton, Field } from './parts.tsx';
 
@@ -9,6 +10,8 @@ export function SettingsView() {
   const [checking, setChecking] = useState(false);
   const [productId, setProductId] = useState('');
   const [savedProduct, setSavedProduct] = useState('');
+  const [mcp, setMcp] = useState<McpInfo>();
+  useEffect(() => { void api.mcp().then(setMcp); }, []);
   const [passwords, setPasswords] = useState({ current: '', next: '', repeat: '' });
   useEffect(() => {
     void api.status().then((status) => {
@@ -63,6 +66,28 @@ export function SettingsView() {
         <label className="check"><input type="checkbox" checked={settings.syncOnOpen} onChange={(e) => void attempt(() => dispatch({ type: 'settings', settings: { ...settings, syncOnOpen: e.target.checked } }))} /> Umsätze beim Öffnen abrufen</label>
         <label className="check"><input type="checkbox" checked={settings.fetchQuotes !== false} onChange={(e) => void attempt(() => dispatch({ type: 'settings', settings: { ...settings, fetchQuotes: e.target.checked } }))} /> Kurse für Wertpapiere automatisch abrufen</label>
         <p className="muted">Die Kurse kommen von Yahoo Finance. Dorthin gehen nur die ISINs oder Kürzel deiner Wertpapiere, keine Stückzahlen und keine Beträge.</p>
+      </section>
+      <section>
+        <h2>Assistenten (MCP)</h2>
+        <label className="check"><input type="checkbox" checked={!!settings.mcp} onChange={(e) => void attempt(async () => {
+          // Erst wenn die Einstellung gespeichert ist, läuft der Server oder ist beendet.
+          await dispatch({ type: 'settings', settings: { ...settings, mcp: e.target.checked } });
+          setMcp(await api.mcp());
+        })} /> Assistenten wie Claude dürfen Umsätze lesen und sortieren</label>
+        <p className="muted">Ein Assistent kann dann Konten, Umsätze, Auswertungen und Depots lesen, Umsätze kategorisieren, Notizen setzen sowie Kategorien und Regeln anlegen. Zahlungen, Bankzugänge und Einstellungen erreicht er nicht. Der Zugang gilt nur auf diesem Rechner und nur, solange der Tresor offen ist. Was der Assistent liest, geht an dessen Anbieter.</p>
+        {settings.mcp && mcp?.problem && <p className="problem">{mcp.problem}</p>}
+        {settings.mcp && mcp?.running && mcp.token && (
+          <>
+            <Field label="Für Claude Code im Terminal"><textarea readOnly rows={3} spellCheck={false} onFocus={(e) => e.target.select()} value={`claude mcp add --transport http honeyhoney ${mcp.url} --header "Authorization: Bearer ${mcp.token}"`} /></Field>
+            <Field label="Für die Claude-App: Eintrag unter „mcpServers“ in claude_desktop_config.json" hint="Braucht Node.js auf dem Mac. Danach die Claude-App neu starten.">
+              <textarea readOnly rows={14} spellCheck={false} onFocus={(e) => e.target.select()} value={JSON.stringify({ honeyhoney: { command: 'npx', args: ['-y', 'mcp-remote', mcp.url, '--allow-http', '--header', 'Authorization:${HONEY_AUTH}'], env: { HONEY_AUTH: `Bearer ${mcp.token}` } } }, null, 2)} />
+            </Field>
+            <div className="row">
+              <ConfirmButton confirm="Bisheriges Kennwort ungültig machen" onConfirm={() => void attempt(async () => setMcp(await api.renewMcpToken()), 'Neues Kennwort erzeugt')}>Neues Kennwort erzeugen</ConfirmButton>
+            </div>
+            <p className="muted">Das Kennwort in diesen Zeilen öffnet den Zugang. Gib es nicht weiter.</p>
+          </>
+        )}
       </section>
       <section>
         <h2>Tresor</h2>

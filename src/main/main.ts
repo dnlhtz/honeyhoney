@@ -1,5 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, session as electronSession, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Data, Payment } from '../core/types.ts';
@@ -11,8 +13,9 @@ import { BankError, type BankProvider, type BankSession, type PaymentOutcome } f
 import { fetchQuotes } from '../quotes/yahoo.ts';
 import { quoteWishes } from '../core/depot.ts';
 import { today } from '../core/dates.ts';
+import { MCP_PORT, startMcp } from '../mcp/http.ts';
 import { Vault } from './vault.ts';
-import { CALLS, type Api, type BankState } from './api.ts';
+import { CALLS, type Api, type BankState, type McpInfo } from './api.ts';
 
 // Tests bekommen ein eigenes Verzeichnis und einen Ersatzserver. In der fertigen App ist beides abgeschaltet.
 const testDir = app.isPackaged ? undefined : process.env.HONEY_DIR;
@@ -48,6 +51,35 @@ function opened(): Vault {
 }
 
 const getData = (): Data => opened().contents.data;
+
+const mcpPort = testDir && process.env.HONEY_MCP_PORT ? Number(process.env.HONEY_MCP_PORT) : MCP_PORT;
+let mcpServer: Server | undefined;
+let mcpProblem: string | undefined;
+
+const mcpInfo = (): McpInfo => ({ running: !!mcpServer, url: `http://localhost:${mcpPort}/mcp`, token: vault?.contents.secrets.mcpToken, problem: mcpProblem });
+
+/** Der Server läuft nur bei offenem Tresor und nur, wenn er in den Einstellungen eingeschaltet ist. */
+async function syncMcp(): Promise<void> {
+  const wanted = !!vault?.contents.data.settings.mcp;
+  if (!wanted && mcpServer) {
+    mcpServer.close();
+    mcpServer.closeAllConnections();
+    mcpServer = undefined;
+  }
+  if (!wanted || mcpServer) return;
+  const v = vault!;
+  if (!v.contents.secrets.mcpToken) {
+    v.contents.secrets.mcpToken = randomBytes(32).toString('base64url');
+    await v.save();
+  }
+  try {
+    // Zahlungen, Bankzugänge und Einstellungen erreicht ein Assistent nicht: Der Server kennt nur seine eigenen Werkzeuge.
+    mcpServer = await startMcp({ data: getData, dispatch: (action) => apply(action), version: app.getVersion() }, () => vault?.contents.secrets.mcpToken, mcpPort);
+    mcpProblem = undefined;
+  } catch (e) {
+    mcpProblem = (e as Error).message;
+  }
+}
 
 async function apply(action: Action, notify = true): Promise<void> {
   const v = opened();
@@ -204,6 +236,7 @@ async function openVault(v: Vault): Promise<Data> {
     if (p.status === 'freigabe') await apply({ type: 'payment/save', payment: { ...p, status: 'unklar', message: 'Die App wurde während der Freigabe beendet. Prüfe den Status, bevor du erneut sendest.' } }, false);
   }
   await v.sweep();
+  await syncMcp();
   return v.contents.data;
 }
 
@@ -214,6 +247,7 @@ async function lock(): Promise<void> {
   vault = undefined;
   provider = undefined;
   direct = undefined;
+  await syncMcp();
   send('locked');
   await closing.close();
 }
@@ -253,6 +287,7 @@ const handlers: Handlers = {
       return apply({ type: 'payment/save', payment: { ...fields, status: 'entwurf' } });
     }
     await apply(action, false);
+    if (action.type === 'settings') await syncMcp();
   },
   setAccess: async ({ applicationId, privateKey, redirectUrl }) => {
     const v = opened();
@@ -355,6 +390,16 @@ const handlers: Handlers = {
       return { updated: symbols.length, missing, problems };
     })().finally(() => { quoting = undefined; });
     return quoting;
+  },
+  mcp: async () => {
+    opened();
+    return mcpInfo();
+  },
+  renewMcpToken: async () => {
+    const v = opened();
+    v.contents.secrets.mcpToken = randomBytes(32).toString('base64url');
+    await v.save();
+    return mcpInfo();
   },
   saveFile: async (name, bytes) => {
     opened();

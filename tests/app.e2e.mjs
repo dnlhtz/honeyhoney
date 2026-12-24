@@ -20,9 +20,10 @@ if (shots) mkdirSync(shots, { recursive: true });
 const server = await startFakeBank();
 const quotes = await startFakeQuotes();
 const errors = [];
+const mcpPort = 47700 + (process.pid % 200);
 
 async function launch(name) {
-  const app = await _electron.launch({ executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env: { ...process.env, HONEY_DIR: join(dir, name), HONEY_BANK: server.url, HONEY_QUOTES: quotes.url, HONEY_FINTS: join(import.meta.dirname, 'fake-fints.mjs') } });
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env: { ...process.env, HONEY_DIR: join(dir, name), HONEY_BANK: server.url, HONEY_QUOTES: quotes.url, HONEY_FINTS: join(import.meta.dirname, 'fake-fints.mjs'), HONEY_MCP_PORT: String(mcpPort) } });
   const page = await app.firstWindow();
   page.setDefaultTimeout(8000);
   page.on('pageerror', (e) => errors.push(e.message));
@@ -173,6 +174,37 @@ try {
     await side.getByRole('button', { name: 'Auswertung' }).click();
     await shot(page, '13-dunkel-auswertung');
     await page.emulateMedia({ colorScheme: 'light' });
+  });
+  await step('Assistent sortiert über MCP', async () => {
+    const mcp = `http://localhost:${mcpPort}/mcp`;
+    await assert.rejects(fetch(mcp, { method: 'POST' }));
+    await side.getByRole('button', { name: 'Einstellungen' }).click();
+    await page.getByLabel(/Assistenten wie Claude dürfen/).check();
+    const command = await page.getByLabel('Für Claude Code im Terminal').inputValue();
+    await shot(page, '14-mcp');
+    const token = /Bearer ([\w-]+)"$/.exec(command)[1];
+    assert.ok(command.startsWith(`claude mcp add --transport http honeyhoney ${mcp} `));
+    const call = async (name, args, auth = token) => {
+      const res = await fetch(mcp, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+      return res.ok ? JSON.parse((await res.json()).result.content[0].text) : res.status;
+    };
+    assert.equal(await call('konten_auflisten', {}, 'falsch'), 401);
+    const { umsaetze: [first] } = await call('umsaetze_suchen', { anzahl: 1 });
+    const { id: fresh } = await call('kategorie_anlegen', { name: 'Vom Assistenten' });
+    assert.deepEqual(await call('umsaetze_kategorisieren', { zuordnungen: [{ umsatzIds: [first.id], kategorieId: fresh }] }), { geaendert: 1 });
+    // Die Oberfläche zeigt die Änderung ohne Neuladen.
+    await side.getByRole('button', { name: 'Alle Konten' }).click();
+    await page.getByLabel('Umsätze durchsuchen').fill('kategorie:"Vom Assistenten"');
+    await page.getByText(first.name).first().waitFor();
+    await page.getByLabel('Umsätze durchsuchen').fill('');
+    await side.getByRole('button', { name: 'Einstellungen' }).click();
+    await page.getByRole('button', { name: 'Neues Kennwort erzeugen' }).click();
+    await page.getByRole('button', { name: 'Bisheriges Kennwort ungültig machen' }).click();
+    await page.getByText('Neues Kennwort erzeugt').waitFor();
+    assert.equal(await call('konten_auflisten', {}), 401);
+    await page.getByLabel(/Assistenten wie Claude dürfen/).uncheck();
+    await page.getByLabel('Für Claude Code im Terminal').waitFor({ state: 'detached' });
+    await assert.rejects(fetch(mcp, { method: 'POST' }));
   });
   await step('Sperren, falsches Passwort, Daten wieder da', async () => {
     await side.getByRole('button', { name: 'Einstellungen' }).click();

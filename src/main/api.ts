@@ -10,6 +10,15 @@ export interface Status {
   fints?: { productId: string };
 }
 
+/** Der Zugang für Assistenten über MCP. */
+export interface McpInfo {
+  running: boolean;
+  url: string;
+  token?: string;
+  /** Warum der Server nicht läuft, obwohl er eingeschaltet ist. */
+  problem?: string;
+}
+
 export interface BankState {
   busy?: 'verbinden' | 'abrufen' | 'senden';
   /** Die Bankseite ist im Browser offen und wartet auf den Nutzer. */
@@ -44,6 +53,9 @@ export interface Api {
   checkPayment(paymentId: string): Promise<void>;
   /** Holt Kurse für alle gehaltenen Wertpapiere mit ISIN oder Kürzel. `missing`: so viele haben keines von beiden. */
   updateQuotes(): Promise<{ updated: number; missing: number; problems: string[] }>;
+  mcp(): Promise<McpInfo>;
+  /** Macht das bisherige Kennwort ungültig. */
+  renewMcpToken(): Promise<McpInfo>;
   saveFile(name: string, bytes: Uint8Array): Promise<boolean>;
   addStatement(id: string, bytes: Uint8Array): Promise<void>;
   readStatement(id: string): Promise<Uint8Array>;
@@ -57,5 +69,5 @@ export interface Api {
 
 export const CALLS = [
   'status', 'create', 'unlock', 'lock', 'changePassword', 'dispatch', 'setAccess', 'setFints', 'connectFints', 'answerBank', 'banks', 'connectBank', 'finishBankPage', 'sync', 'cancelBank', 'reopenBankPage',
-  'removeConnection', 'send', 'checkPayment', 'updateQuotes', 'saveFile', 'addStatement', 'readStatement', 'deleteStatement', 'backup', 'restore',
+  'removeConnection', 'send', 'checkPayment', 'updateQuotes', 'mcp', 'renewMcpToken', 'saveFile', 'addStatement', 'readStatement', 'deleteStatement', 'backup', 'restore',
 ] as const satisfies (keyof Api)[];
