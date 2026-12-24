@@ -26,9 +26,20 @@
     "mac": {
       "category": "public.app-category.finance",
       "target": [
-        "dmg"
-      ]
-    }
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "sign": false
+    },
+    "artifactName": "HoneyHoney-${version}-mac.${ext}"
   },
   "dependencies": {
     "@fontsource-variable/hanken-grotesk": "^5.3.1",
