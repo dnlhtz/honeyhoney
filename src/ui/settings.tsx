@@ -4,18 +4,15 @@ import { ConfirmButton, Field } from './parts.tsx';
 
 export function SettingsView() {
   const { data, dispatch, attempt } = useStore();
-  const [env, setEnv] = useState<'sandbox' | 'live'>('sandbox');
-  const [clientId, setClientId] = useState('');
-  const [secret, setSecret] = useState('');
-  const [saved, setSaved] = useState<'sandbox' | 'live'>();
+  const [access, setAccess] = useState({ applicationId: '', privateKey: '', redirectUrl: 'https://localhost/honeyhoney' });
+  const [savedId, setSavedId] = useState<string>();
   const [checking, setChecking] = useState(false);
   const [passwords, setPasswords] = useState({ current: '', next: '', repeat: '' });
   useEffect(() => {
-    void api.status().then(({ finapi }) => {
-      if (!finapi) return;
-      setEnv(finapi.environment);
-      setClientId(finapi.clientId);
-      setSaved(finapi.environment);
+    void api.status().then((status) => {
+      if (!status.access) return;
+      setAccess({ ...status.access, privateKey: '' });
+      setSavedId(status.access.applicationId);
     });
   }, []);
   const { settings } = data;
@@ -25,19 +22,23 @@ export function SettingsView() {
       <form onSubmit={(e) => {
         e.preventDefault();
         setChecking(true);
-        void attempt(() => api.setFinapi({ environment: env, clientId, clientSecret: secret }), 'finAPI-Zugang geprüft und gespeichert').then((ok) => {
+        void attempt(() => api.setAccess(access), 'Bankzugang geprüft und gespeichert').then((ok) => {
           setChecking(false);
-          if (ok) { setSaved(env); setSecret(''); }
+          if (ok) { setSavedId(access.applicationId); setAccess({ ...access, privateKey: '' }); }
         });
       }}>
-        <h2>finAPI-Zugang</h2>
-        <p className="muted">finAPI ist der Dienst, über den HoneyHoney mit deiner Bank spricht. Client-ID und Secret bekommst du von finAPI. Beide bleiben verschlüsselt im Tresor.</p>
-        <Field label="Umgebung" hint={env === 'sandbox' ? 'Testbanken mit erfundenem Geld' : 'Echte Banken. Braucht einen Vertrag mit finAPI.'}>
-          <select value={env} onChange={(e) => setEnv(e.target.value as typeof env)}><option value="sandbox">Sandbox</option><option value="live">Live</option></select>
+        <h2>Bankzugang</h2>
+        <p className="muted">HoneyHoney spricht über den Dienst Enable Banking mit deinen Banken. Lege dort auf enablebanking.com eine Anwendung für „Production“ an, trage die Rückkehradresse ein und verknüpfe deine eigenen Konten. Die Schlüsseldatei bleibt verschlüsselt im Tresor.</p>
+        <Field label="Rückkehradresse" hint="Muss bei Enable Banking genau so eingetragen sein."><input value={access.redirectUrl} spellCheck={false} onChange={(e) => setAccess({ ...access, redirectUrl: e.target.value })} /></Field>
+        <Field label="Schlüsseldatei (.pem)" hint={access.privateKey ? 'Datei gelesen' : savedId === access.applicationId && savedId ? 'Gespeichert. Zum Ändern neu wählen.' : 'Lädt dein Browser beim Anlegen der Anwendung herunter.'}>
+          <input type="file" accept=".pem" onChange={(e) => {
+            const file = e.target.files?.[0];
+            // Enable Banking benennt die Datei nach der Anwendungs-ID.
+            if (file) void file.text().then((privateKey) => setAccess((a) => ({ ...a, privateKey, applicationId: /^([0-9a-f-]{36})/i.exec(file.name)?.[1] ?? a.applicationId })));
+          }} />
         </Field>
-        <Field label="Client-ID"><input value={clientId} spellCheck={false} autoComplete="off" onChange={(e) => setClientId(e.target.value)} /></Field>
-        <Field label="Client-Secret" hint={saved ? 'Gespeichert. Zum Ändern neu eingeben.' : undefined}><input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} /></Field>
-        <button className="primary" disabled={!clientId || !secret || checking}>{checking ? 'Wird geprüft …' : 'Prüfen und speichern'}</button>
+        <Field label="Anwendungs-ID"><input value={access.applicationId} spellCheck={false} autoComplete="off" onChange={(e) => setAccess({ ...access, applicationId: e.target.value })} /></Field>
+        <button className="primary" disabled={!access.applicationId || (!access.privateKey && savedId !== access.applicationId) || checking}>{checking ? 'Wird geprüft …' : 'Prüfen und speichern'}</button>
       </form>
       <section>
         <h2>Verhalten</h2>

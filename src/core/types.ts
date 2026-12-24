@@ -3,7 +3,7 @@
 export type AccountType = 'giro' | 'spar' | 'kreditkarte' | 'depot' | 'darlehen' | 'bar' | 'sonstige';
 
 export type AccountSource =
-  | { kind: 'bank'; provider: 'finapi'; connectionId: number; remoteId: number }
+  | { kind: 'bank'; provider: 'enablebanking'; connectionId: string }
   | { kind: 'manuell' }
   | { kind: 'demo' };
 
@@ -34,7 +34,6 @@ export interface Split {
 export interface Tx {
   id: string;
   accountId: string;
-  remoteId?: number;
   date: string;
   valueDate: string;
   amount: number;
@@ -127,9 +126,10 @@ export interface Payment extends PaymentFields {
   createdAt: string;
   status: PaymentStatus;
   message?: string;
-  formId?: string;
-  remoteId?: number;
-  bankStatus?: string;
+  /** Kennung des Auftrags beim Bankzugang. */
+  remoteId?: string;
+  /** Angenommen, aber noch nicht endgültig ausgeführt. */
+  pending?: boolean;
 }
 
 export interface Template extends PaymentFields {

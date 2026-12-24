@@ -122,9 +122,10 @@ function BankStatus({ canSync }: { canSync: boolean }) {
     return (
       <div className="sync busy" role="status">
         <strong>{BUSY[bank.busy]}</strong>
-        {bank.waiting && <p>Mach im Browser weiter. Diese Anzeige springt um, sobald die Bank fertig ist.</p>}
+        {bank.waiting && <p>Gib den Vorgang im Browser frei. Am Ende steht dort eine Seite, die nicht lädt. Kopiere ihre Adresse aus der Adresszeile und übernimm sie hier.</p>}
         <div className="row">
-          {bank.waiting && <button onClick={() => void api.reopenBankPage()}>Seite erneut öffnen</button>}
+          {bank.waiting && <button onClick={() => void attempt(api.finishBankPage)}>Kopierte Adresse übernehmen</button>}
+          {bank.waiting && <button onClick={() => void attempt(api.reopenBankPage)}>Seite erneut öffnen</button>}
           <button onClick={() => void api.cancelBank()}>Nicht mehr warten</button>
         </div>
       </div>

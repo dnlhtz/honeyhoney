@@ -1,33 +1,43 @@
-import type { Payment, Template } from '../core/types.ts';
+import type { Payment } from '../core/types.ts';
 import type { BankSnapshot } from '../core/store.ts';
 
 export interface BankSession {
-  /** Öffnet die Anmelde- oder Freigabeseite im Browser des Nutzers. */
-  open(url: string): void;
+  /** Öffnet die Anmelde- oder Freigabeseite im Browser und liefert die Adresse, zu der sie am Ende weiterleitet. */
+  authorize(url: string): Promise<URL>;
   signal: AbortSignal;
 }
 
-export type FormOutcome =
-  | { state: 'fertig'; remoteId?: number; bankStatus?: string }
+export interface Bank {
+  name: string;
+  country: string;
+  business: boolean;
+  personal: boolean;
+}
+
+export type PaymentOutcome =
+  /** pending: angenommen, aber noch nicht endgültig ausgeführt. */
+  | { state: 'fertig'; pending: boolean }
   | { state: 'fehler'; message: string }
-  | { state: 'abgebrochen'; message: string }
   /** Das Ergebnis ließ sich nicht feststellen. Der Auftrag kann trotzdem ausgeführt sein. */
   | { state: 'unklar'; message: string };
 
-/**
- * Alles, was die App von einem Bankzugang braucht. finAPI ist eine Umsetzung davon;
- * ein anderer Zugang (etwa FinTS) lässt sich daneben stellen, ohne den Rest zu ändern.
- */
+/** Alles, was die App von einem Bankzugang braucht. Ein weiterer Zugang (etwa FinTS) lässt sich daneben stellen. */
 export interface BankProvider {
-  connect(session: BankSession): Promise<void>;
-  /** Aktualisiert alle Bankverbindungen. Meldungen betreffen einzelne Banken, der Rest läuft weiter. */
-  refresh(session: BankSession): Promise<string[]>;
-  snapshot(since?: string): Promise<BankSnapshot>;
-  disconnect(connectionId: number): Promise<void>;
-  /** Meldet die Kennung des Vorgangs, bevor die Freigabeseite aufgeht. */
-  submit(payment: Payment, remoteAccountId: number, session: BankSession, started: (formId: string) => Promise<void>): Promise<FormOutcome>;
-  checkForm(formId: string, kind: Template['kind']): Promise<FormOutcome>;
-  paymentStatus(kind: Template['kind'], remoteId: number): Promise<{ status: string; message?: string }>;
+  banks(country: string): Promise<Bank[]>;
+  /** Liefert die Kennung der neuen Verbindung. */
+  connect(bank: Pick<Bank, 'name' | 'country'>, business: boolean, session: BankSession): Promise<string>;
+  /** Holt Konten und Umsätze, ohne `only` von allen Banken. Meldungen betreffen einzelne Banken, der Rest läuft weiter. */
+  fetch(since: (accountId: string) => string | undefined, session: BankSession, only?: string): Promise<{ snapshot: BankSnapshot; problems: string[] }>;
+  disconnect(connectionId: string): Promise<void>;
+  /** Meldet die Kennung des Auftrags, bevor die Freigabeseite aufgeht. */
+  submit(payment: Payment, iban: string, connectionId: string, session: BankSession, started: (remoteId: string) => Promise<void>): Promise<PaymentOutcome>;
+  paymentStatus(remoteId: string): Promise<PaymentOutcome>;
 }
 
-export class BankError extends Error {}
+export class BankError extends Error {
+  code?: string;
+  constructor(message: string, options?: ErrorOptions & { code?: string }) {
+    super(message, options);
+    this.code = options?.code;
+  }
+}

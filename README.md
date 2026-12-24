@@ -1,6 +1,6 @@
 # HoneyHoney
 
-Banking-App für den Mac. Mehrere Banken in einem Fenster, Daten verschlüsselt auf dem eigenen Rechner, Bankzugang über [finAPI](https://www.finapi.io).
+Banking-App für den Mac. Mehrere Banken in einem Fenster, Daten verschlüsselt auf dem eigenen Rechner, Bankzugang über [Enable Banking](https://enablebanking.com).
 Der Funktionsumfang orientiert sich an klassischer Mac-Banking-Software; Name, Gestaltung, Texte und Code sind eigenständig.
 
 ## Starten
@@ -17,11 +17,12 @@ Ohne Bankzugang: Tresor anlegen und „Mit Demodaten umsehen“ wählen.
 
 ## Bankzugang einrichten
 
-1. Bei finAPI einen Sandbox-Zugang anlegen. Er liefert Client-ID und Client-Secret.
-2. In der App unter Einstellungen eintragen. Beides landet nur im verschlüsselten Tresor, nie im Repository.
-3. „Konto hinzufügen“, „Bank verbinden“, dann im Browser anmelden.
+1. Auf [enablebanking.com](https://enablebanking.com/docs/api/quick-start/) anmelden und eine Anwendung für „Production“ anlegen. Als Weiterleitungsadresse die Rückkehradresse aus den Einstellungen der App eintragen (`https://localhost/honeyhoney`). Der Browser lädt dabei eine Schlüsseldatei (`.pem`) herunter.
+2. Dort die eigenen Konten mit der Anwendung [verknüpfen](https://enablebanking.com/docs/api/linked-accounts/). Ohne Vertrag sind nur verknüpfte Konten erreichbar.
+3. In der App unter Einstellungen die Schlüsseldatei wählen. Sie landet nur im verschlüsselten Tresor, nie im Repository.
+4. „Konto hinzufügen“, „Bank verbinden“, Bank wählen und im Browser freigeben. Am Ende steht dort eine Seite, die nicht lädt: Adresse kopieren und in der App übernehmen.
 
-Echte Banken brauchen die Umgebung „Live“ und einen Vertrag mit finAPI.
+Eine Zustimmung gilt je nach Bank bis zu 180 Tage, danach fragt die App erneut. Viele Banken erlauben nur etwa vier Abrufe am Tag. Depots liefert dieser Zugang nicht.
 
 ## Was die App kann
 
@@ -29,30 +30,30 @@ Echte Banken brauchen die Umgebung „Live“ und einen Vertrag mit finAPI.
 - Umsätze: Suche (`miete >500 kategorie:wohnen -strom`), Zeiträume, Notizen, erledigt-Haken, Aufteilen, Mehrfachauswahl
 - Kategorien mit Unterkategorien, Regeln (alle/eine Bedingung, Muster, reguläre Ausdrücke), automatische Umbuchungen
 - Budgets je Monat, Quartal oder Jahr; Auswertung nach Kategorie, Monat, Saldo; regelmäßige Abbuchungen
-- Zahlungen: Überweisung (einzeln, gesammelt, in Echtzeit, mit Termin), Dauerauftrag, Lastschrift, Ausgang, Vorlagen mit Platzhaltern, Übernahme aus Rechnungstext und Girocode-Text
+- Zahlungen: einzelne Überweisungen (sofort, mit Termin, in Echtzeit, soweit die Bank es anbietet), Ausgang, Vorlagen mit Platzhaltern, Übernahme aus Rechnungstext und Girocode-Text
 - Import: CSV, MT940, CAMT, OFX, QIF. Export: CSV, Excel, CAMT.053, MT940, OFX
 - Kontoauszüge als PDF verschlüsselt ablegen; Sicherung und Wiederherstellung
 
-Noch nicht dabei: automatischer Abruf von PDF-Auszügen, Auslandsüberweisungen, vorhandene Daueraufträge der Bank anzeigen, Drucken, AppleScript, Erweiterungen, HBCI-Chipkarten.
+Noch nicht dabei: Daueraufträge, Lastschriften und Sammelüberweisungen an echte Banken (in den Demodaten vorhanden), Depots per Abruf oder Import, automatischer Abruf von PDF-Auszügen, Auslandsüberweisungen, vorhandene Daueraufträge der Bank anzeigen, Drucken, AppleScript, Erweiterungen, HBCI-Chipkarten.
 
 ## Aufbau
 
 | Ordner | Aufgabe |
 | --- | --- |
 | `src/core` | Rechenkern ohne Oberfläche. `store.ts` ist die einzige Stelle, an der sich Daten ändern. |
-| `src/bank` | `provider.ts` beschreibt, was ein Bankzugang können muss. `finapi.ts` setzt es um. FinTS ließe sich daneben ergänzen. |
+| `src/bank` | `provider.ts` beschreibt, was ein Bankzugang können muss. `enablebanking.ts` setzt es um. FinTS ließe sich daneben ergänzen. |
 | `src/main` | Hauptprozess: Tresor, Bankvorgänge, Dateien. Nur er kennt Geheimnisse. |
 | `src/ui` | React-Oberfläche. Spricht nur über `src/main/api.ts` mit dem Hauptprozess. |
 
 **Tresor:** AES-256-GCM, Schlüssel aus dem Passwort über scrypt. Das Passwort lässt sich nicht zurücksetzen.
 
-**Zahlungen:** Freigabe und TAN laufen auf der Seite von finAPI oder der Bank. Ist das Ergebnis unbekannt, steht der Auftrag auf „unklar“ und lässt sich erst nach einer Prüfung des Status weiterbehandeln, damit nichts doppelt gesendet wird.
+**Zahlungen:** Freigabe und TAN laufen auf der Seite der Bank. Ist das Ergebnis unbekannt, steht der Auftrag auf „unklar“ und lässt sich erst nach einer Prüfung des Status weiterbehandeln, damit nichts doppelt gesendet wird.
 
 ## Tests
 
 ```sh
-npm test           # Rechenkern, Tresor, finAPI gegen einen nachgestellten Server
+npm test           # Rechenkern, Tresor, Bankzugang gegen einen nachgestellten Server
 npm run test:app   # klickt die gebaute App durch (braucht Playwright: npm i -g playwright)
 ```
 
-Der nachgestellte Server folgt den veröffentlichten Schnittstellen von finAPI Access v2 und Web Form 2.0. Gegen die echte Sandbox wurde noch nicht getestet.
+Der nachgestellte Server folgt der veröffentlichten [Schnittstelle von Enable Banking](https://enablebanking.com/docs/api/reference/). Gegen den echten Dienst wurde noch nicht getestet.

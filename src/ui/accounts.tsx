@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Account, AccountType } from '../core/types.ts';
+import type { Bank } from '../bank/provider.ts';
 import { formatIban, isValidIban, normalizeIban } from '../core/format.ts';
 import { api, newId, useStore } from './state.tsx';
 import { AmountInput, ConfirmButton, Dialog, Field } from './parts.tsx';
@@ -75,7 +76,9 @@ export function AddAccountDialog({ onClose, onSettings }: { onClose(): void; onS
   const { dispatch, attempt, bank } = useStore();
   const [ready, setReady] = useState<boolean>();
   const [draft, setDraft] = useState<Account>();
-  useEffect(() => { void api.status().then((s) => setReady(!!s.finapi)); }, []);
+  const [picking, setPicking] = useState(false);
+  useEffect(() => { void api.status().then((s) => setReady(!!s.access)); }, []);
+  if (picking) return <PickBank onClose={onClose} />;
   if (draft) {
     const wrong = problem(draft);
     return (
@@ -98,17 +101,53 @@ export function AddAccountDialog({ onClose, onSettings }: { onClose(): void; onS
           disabled={ready === undefined || !!bank.busy}
           onClick={() => {
             if (!ready) return onSettings();
-            onClose();
-            void attempt(api.connectBank, 'Bank verbunden');
+            setPicking(true);
           }}
         >
           <strong>Bank verbinden</strong>
-          <span>{ready === false ? 'Dafür brauchst du zuerst einen finAPI-Zugang. Hier geht es zu den Einstellungen.' : 'Die Anmeldung öffnet sich im Browser bei finAPI. HoneyHoney sieht deine Bankdaten zum Einloggen nicht.'}</span>
+          <span>{ready === false ? 'Dafür brauchst du zuerst einen Zugang bei Enable Banking. Hier geht es zu den Einstellungen.' : 'Die Anmeldung öffnet sich im Browser. HoneyHoney sieht deine Bankdaten zum Einloggen nicht.'}</span>
         </button>
         <button onClick={() => setDraft({ id: newId(), name: 'Bargeld', bankName: '', type: 'bar', currency: 'EUR', group: 'Eigene', inTotal: true, balance: 0, source: { kind: 'manuell' } })}>
           <strong>Konto von Hand führen</strong>
           <span>Für Bargeld oder Banken ohne Zugang. Umsätze trägst du ein oder importierst sie aus einer Datei.</span>
         </button>
+      </div>
+    </Dialog>
+  );
+}
+
+const COUNTRIES = ['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'IE', 'IT', 'LT', 'LU', 'NL', 'PL', 'PT', 'SE'];
+const countryName = new Intl.DisplayNames('de', { type: 'region' });
+
+function PickBank({ onClose }: { onClose(): void }) {
+  const { attempt } = useStore();
+  const [country, setCountry] = useState('DE');
+  const [banks, setBanks] = useState<Bank[]>();
+  const [query, setQuery] = useState('');
+  const [business, setBusiness] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setBanks(undefined);
+    void attempt(async () => {
+      const list = await api.banks(country);
+      if (current) setBanks(list);
+    }).then((ok) => { if (!ok && current) setBanks([]); });
+    return () => { current = false; };
+  }, [country, attempt]);
+  const found = banks?.filter((b) => (business ? b.business : b.personal) && b.name.toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <Dialog title="Bank verbinden" onClose={onClose}>
+      <div className="grid">
+        <Field label="Bank suchen"><input type="search" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} /></Field>
+        <Field label="Land"><select value={country} onChange={(e) => setCountry(e.target.value)}>{COUNTRIES.map((c) => <option key={c} value={c}>{countryName.of(c)}</option>)}</select></Field>
+      </div>
+      <label className="check"><input type="checkbox" checked={business} onChange={(e) => setBusiness(e.target.checked)} /> Geschäftskonto</label>
+      <div className="choices banks">
+        {!found && <p className="muted">Banken werden geladen …</p>}
+        {found?.length === 0 && <p className="muted">Keine Bank gefunden. Manche Banken sind unter dem Land ihres Hauptsitzes eingetragen.</p>}
+        {found?.map((b) => (
+          <button key={b.name} onClick={() => { onClose(); void attempt(() => api.connectBank(b, business), 'Bank verbunden'); }}><strong>{b.name}</strong></button>
+        ))}
       </div>
     </Dialog>
   );

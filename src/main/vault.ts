@@ -4,11 +4,11 @@ import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import type { Data } from '../core/types.ts';
-import type { FinApiConfig } from '../bank/finapi.ts';
+import type { EnableBankingConfig } from '../bank/enablebanking.ts';
 
 export interface Contents {
   data: Data;
-  secrets: { finapi?: FinApiConfig };
+  secrets: { enableBanking?: EnableBankingConfig };
 }
 
 interface Header {

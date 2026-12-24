@@ -91,7 +91,7 @@ export function Payments({ draft }: { draft?: PaymentFields }) {
               {sent.map((p) => (
                 <tr key={p.id}>
                   <td>{new Date(p.createdAt).toLocaleDateString('de-DE')}</td><td>{p.orders.map((o) => o.name).join(', ')}</td><td>{KINDS[p.kind]}</td>
-                  <td>{p.message ?? (['OPEN', 'PENDING'].includes(p.bankStatus ?? '') ? 'Bei der Bank in Arbeit' : 'Von der Bank angenommen')}</td>
+                  <td>{p.message ?? (p.pending ? 'Von der Bank angenommen' : 'Ausgeführt')}</td>
                   <td className="num"><Money cents={paymentTotal(p)} /></td>
                 </tr>
               ))}

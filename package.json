@@ -3,7 +3,7 @@
   "productName": "HoneyHoney",
   "version": "0.1.0",
   "private": true,
-  "description": "Banking-App für den Mac mit Bankzugang über finAPI",
+  "description": "Banking-App für den Mac mit Bankzugang über Enable Banking",
   "type": "module",
   "main": "dist/main.cjs",
   "scripts": {

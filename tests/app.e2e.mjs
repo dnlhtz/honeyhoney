@@ -1,5 +1,5 @@
 /**
- * Klickt die gebaute App durch: Demo, eigenes Konto, finAPI gegen den nachgestellten Server.
+ * Klickt die gebaute App durch: Demo, eigenes Konto, Bankzugang gegen den nachgestellten Server.
  * Braucht Playwright (npm i -g playwright) und unter Linux einen Bildschirm (xvfb-run).
  */
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startFakeFinapi, tx } from './fake-finapi.mjs';
+import { startFakeBank, tx } from './fake-bank.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron } = require('playwright');
@@ -16,11 +16,11 @@ const dir = mkdtempSync(join(tmpdir(), 'honey-app-'));
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const server = await startFakeFinapi();
+const server = await startFakeBank();
 const errors = [];
 
 async function launch(name) {
-  const app = await _electron.launch({ executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env: { ...process.env, HONEY_DIR: join(dir, name), HONEY_FINAPI: server.url } });
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env: { ...process.env, HONEY_DIR: join(dir, name), HONEY_BANK: server.url } });
   const page = await app.firstWindow();
   page.setDefaultTimeout(8000);
   page.on('pageerror', (e) => errors.push(e.message));
@@ -156,49 +156,62 @@ try {
     await p.getByText('Alle Umsätze aus der Datei sind schon da.').waitFor();
     await nav.getByRole('button', { name: /^Bargeld.*−15,00/ }).waitFor();
   });
-  await step('finAPI-Zugang prüfen und Bank verbinden', async () => {
+  const copy = (text) => real.app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text);
+  await step('Bankzugang prüfen und Bank verbinden', async () => {
     await nav.getByRole('button', { name: 'Einstellungen' }).click();
-    await p.getByLabel('Client-ID').fill('test-client');
-    await p.getByLabel('Client-Secret').fill('falsch');
+    const key = (name) => p.getByLabel('Schlüsseldatei').setInputFiles({ name, mimeType: 'application/x-pem-file', buffer: Buffer.from(server.privateKey) });
+    await key('99999999-2222-3333-4444-555555555555.pem');
     await p.getByRole('button', { name: 'Prüfen und speichern' }).click();
-    await p.getByText(/kennt diese Client-ID/).waitFor();
-    await p.getByLabel('Client-Secret').fill('test-secret');
+    await p.getByText(/Prüfe Anwendungs-ID/).waitFor();
+    await key(`${server.applicationId}.pem`);
+    await p.waitForFunction((id) => [...document.querySelectorAll('input')].some((i) => i.value === id), server.applicationId);
     await p.getByRole('button', { name: 'Prüfen und speichern' }).click();
-    await p.getByText('finAPI-Zugang geprüft und gespeichert').waitFor();
+    await p.getByText('Bankzugang geprüft und gespeichert').waitFor();
+    await shot(p, '15-bankzugang');
     await nav.getByRole('button', { name: 'Konto hinzufügen' }).click();
     await p.getByRole('button', { name: /Bank verbinden/ }).click();
+    await p.getByRole('button', { name: 'Testbank' }).waitFor();
+    assert.equal(await p.getByRole('button', { name: 'Nur Firmen AG' }).count(), 0);
+    await shot(p, '16-bank-waehlen');
+    await p.getByRole('button', { name: 'Testbank' }).click();
+    await p.getByText(/Kopiere ihre Adresse/).waitFor();
+    await shot(p, '17-freigabe');
+    await copy('etwas anderes');
+    await p.getByRole('button', { name: 'Kopierte Adresse übernehmen' }).click();
+    await p.getByText(/nicht die richtige Adresse/).waitFor();
+    await copy(server.approve(server.lastPage()));
+    await p.getByRole('button', { name: 'Kopierte Adresse übernehmen' }).click();
     await nav.getByRole('button', { name: /^Testkonto.*1\.234,56/ }).click();
     await p.getByText('Firma Zwei').waitFor();
   });
   await step('Neue Umsätze abrufen', async () => {
-    server.state.transactions.push(tx(4, '2026-01-09', -8, 'Neuer Laden', 'Nachzügler'));
+    server.state.transactions.push(tx(new Date().toISOString().slice(0, 10), -8, 'Neuer Laden', 'Nachzügler'));
     await nav.getByRole('button', { name: 'Umsätze abrufen' }).click();
     await p.getByText('Neuer Laden').waitFor();
   });
-  await step('Überweisung über finAPI; unklares Ergebnis wird nicht erneut gesendet', async () => {
-    server.state.formResult = 'IN_PROGRESS';
+  await step('Überweisung; unklares Ergebnis wird nicht erneut gesendet', async () => {
+    server.state.paymentStatus = 'RCVD';
     await nav.getByRole('button', { name: 'Zahlungen' }).click();
     await p.getByRole('button', { name: 'Überweisung', exact: true }).click();
     await p.getByLabel('Name', { exact: true }).fill('Malerei Bunt');
     await p.getByLabel('Betrag', { exact: true }).fill('19,99');
     await p.getByLabel('IBAN', { exact: true }).fill('DE89370400440532013000');
     await p.getByRole('button', { name: /19,99.*senden/ }).click();
-    await p.getByText('Mach im Browser weiter.').waitFor();
-    await shot(p, '15-freigabe');
+    await p.getByText(/Kopiere ihre Adresse/).waitFor();
     await p.getByRole('button', { name: 'Nicht mehr warten' }).click();
     await p.getByText(/Ergebnis unklar/).waitFor();
     assert.equal(await p.getByRole('button', { name: 'Senden', exact: true }).count(), 0);
-    server.state.formResult = 'COMPLETED';
+    server.state.paymentStatus = 'ACCP';
     await p.getByRole('button', { name: 'Status prüfen' }).click();
-    await p.getByText('Bei der Bank in Arbeit').waitFor();
-    server.state.paymentStatus = 'SUCCESSFUL';
-    await nav.getByRole('button', { name: 'Umsätze abrufen' }).click();
     await p.getByText('Von der Bank angenommen').waitFor();
+    server.state.paymentStatus = 'ACSC';
+    await nav.getByRole('button', { name: 'Umsätze abrufen' }).click();
+    await p.getByText('Ausgeführt').waitFor();
   });
   await step('Bank trennen', async () => {
     await nav.getByRole('button', { name: /^Testkonto/ }).dblclick();
     await p.getByRole('button', { name: 'Bank trennen' }).click();
-    await p.getByRole('button', { name: /Alle 2 Konten dieser Bank entfernen/ }).click();
+    await p.getByRole('button', { name: /Dieses Konto entfernen/ }).click();
     await nav.getByRole('button', { name: /^Testkonto/ }).waitFor({ state: 'detached' });
   });
   await real.app.close();

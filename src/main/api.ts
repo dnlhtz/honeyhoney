@@ -1,9 +1,10 @@
 import type { Data } from '../core/types.ts';
 import type { Action } from '../core/store.ts';
+import type { Bank } from '../bank/provider.ts';
 
 export interface Status {
   vault: 'fehlt' | 'gesperrt' | 'offen';
-  finapi?: { environment: 'sandbox' | 'live'; clientId: string };
+  access?: { applicationId: string; redirectUrl: string };
 }
 
 export interface BankState {
@@ -21,8 +22,12 @@ export interface Api {
   lock(): Promise<void>;
   changePassword(current: string, next: string): Promise<void>;
   dispatch(action: Action): Promise<void>;
-  setFinapi(config: { environment: 'sandbox' | 'live'; clientId: string; clientSecret: string }): Promise<void>;
-  connectBank(): Promise<void>;
+  /** Ohne `privateKey` bleibt der gespeicherte Schlüssel. */
+  setAccess(config: { applicationId: string; privateKey?: string; redirectUrl: string }): Promise<void>;
+  banks(country: string): Promise<Bank[]>;
+  connectBank(bank: Pick<Bank, 'name' | 'country'>, business: boolean): Promise<void>;
+  /** Übernimmt die Adresse, die nach der Freigabe im Browser steht, aus der Zwischenablage. */
+  finishBankPage(): Promise<void>;
   sync(): Promise<void>;
   cancelBank(): Promise<void>;
   reopenBankPage(): Promise<void>;
@@ -41,6 +46,6 @@ export interface Api {
 }
 
 export const CALLS = [
-  'status', 'create', 'unlock', 'lock', 'changePassword', 'dispatch', 'setFinapi', 'connectBank', 'sync', 'cancelBank', 'reopenBankPage',
+  'status', 'create', 'unlock', 'lock', 'changePassword', 'dispatch', 'setAccess', 'banks', 'connectBank', 'finishBankPage', 'sync', 'cancelBank', 'reopenBankPage',
   'removeConnection', 'send', 'checkPayment', 'saveFile', 'addStatement', 'readStatement', 'deleteStatement', 'backup', 'restore',
 ] as const satisfies (keyof Api)[];

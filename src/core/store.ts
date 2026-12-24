@@ -184,6 +184,6 @@ function mergeBank(data: Data, snap: BankSnapshot): Data {
     accounts,
     transactions: [...byId.values()],
     holdings: [...data.holdings.filter((h) => !synced.has(h.accountId)), ...snap.holdings],
-    lastSync: snap.at,
+    lastSync: snap.accounts.length ? snap.at : data.lastSync,
   });
 }

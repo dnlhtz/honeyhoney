@@ -13,7 +13,7 @@ import { exportTransactions } from '../src/core/export.ts';
 import { demoData } from '../src/core/demo.ts';
 
 const IBAN = 'DE89370400440532013000';
-const account: Account = { id: 'a', name: 'Giro', bankName: 'Bank', type: 'giro', currency: 'EUR', iban: IBAN, group: 'G', inTotal: true, balance: 10_000, source: { kind: 'bank', provider: 'finapi', connectionId: 1, remoteId: 2 } };
+const account: Account = { id: 'a', name: 'Giro', bankName: 'Bank', type: 'giro', currency: 'EUR', iban: IBAN, group: 'G', inTotal: true, balance: 10_000, source: { kind: 'bank', provider: 'enablebanking', connectionId: 'v' } };
 const cash: Account = { ...account, id: 'c', name: 'Bar', iban: undefined, source: { kind: 'manuell' } };
 let n = 0;
 const tx = (over: Partial<Tx>): Tx => ({ id: `t${n++}`, accountId: 'a', date: '2026-03-10', valueDate: '2026-03-10', amount: -1000, currency: 'EUR', name: 'Laden', purpose: 'Einkauf', done: false, ...over });
@@ -114,7 +114,10 @@ describe('Zahlungen', () => {
     expect(paymentProblems({ ...good, accountId: 'c' }, data)).toHaveLength(1);
     expect(paymentProblems({ ...good, date: '2026-03-09' }, data, '2026-03-10')).toHaveLength(1);
     expect(paymentProblems({ ...good, orders: [{ name: '', iban: 'DE00', amount: 0, purpose: 'x'.repeat(141) }] }, data)).toHaveLength(4);
-    expect(paymentProblems({ ...good, kind: 'lastschrift' }, data)).toHaveLength(3);
+    const demo = { accounts: [{ ...account, source: { kind: 'demo' as const } }] };
+    expect(paymentProblems({ ...good, kind: 'lastschrift' }, demo)).toHaveLength(3);
+    expect(paymentProblems({ ...good, kind: 'lastschrift' }, data)).toHaveLength(4);
+    expect(paymentProblems({ ...good, orders: [good.orders[0]!, good.orders[0]!] }, data)).toHaveLength(1);
   });
   it('füllt Platzhalter, auch über den Jahreswechsel', () => {
     expect(fillPlaceholders('Miete {monat}, Rückblick {monat-1}, {quartal-1}, {datum}', '2026-01-05')).toBe('Miete Januar 2026, Rückblick Dezember 2025, Q4 2025, 05.01.2026');

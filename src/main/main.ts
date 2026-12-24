@@ -1,17 +1,17 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, session as electronSession, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, session as electronSession, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Data, Payment } from '../core/types.ts';
 import { emptyData, reduce, type Action } from '../core/store.ts';
 import { paymentProblems } from '../core/payments.ts';
-import { FinApi, type FinApiConfig } from '../bank/finapi.ts';
-import { BankError, type BankSession, type FormOutcome } from '../bank/provider.ts';
+import { EnableBanking, type EnableBankingConfig } from '../bank/enablebanking.ts';
+import { BankError, type BankProvider, type BankSession, type PaymentOutcome } from '../bank/provider.ts';
 import { Vault } from './vault.ts';
 import { CALLS, type Api, type BankState } from './api.ts';
 
 // Tests bekommen ein eigenes Verzeichnis und einen Ersatzserver. In der fertigen App ist beides abgeschaltet.
 const testDir = app.isPackaged ? undefined : process.env.HONEY_DIR;
-const testServer = app.isPackaged ? undefined : process.env.HONEY_FINAPI;
+const testServer = app.isPackaged ? undefined : process.env.HONEY_BANK;
 // Die Oberfläche ist deutsch, also auch Datumsfelder und PDF-Ansicht.
 app.commandLine.appendSwitch('lang', 'de');
 if (testDir) app.setPath('userData', testDir);
@@ -19,10 +19,11 @@ const vaultPath = (): string => join(app.getPath('userData'), 'tresor', 'tresor.
 
 let window: BrowserWindow | undefined;
 let vault: Vault | undefined;
-let provider: FinApi | undefined;
+let provider: BankProvider | undefined;
 let bank: BankState = { waiting: false, problems: [] };
 let running: AbortController | undefined;
-let bankPage: string | undefined;
+/** Die offene Bankseite und wohin ihre Antwort geht. */
+let bankPage: { url: string; answer(address: URL): void } | undefined;
 
 const send = (channel: string, value?: unknown): void => {
   if (window && !window.isDestroyed()) window.webContents.send(channel, value);
@@ -47,19 +48,19 @@ function setBank(next: Partial<BankState>): void {
   send('bank', bank);
 }
 
-function finapi(): FinApi {
+function access(): BankProvider {
   const v = opened();
-  const config = v.contents.secrets.finapi;
-  if (!config) throw new Error('Hinterlege zuerst deinen finAPI-Zugang in den Einstellungen.');
-  provider ??= makeProvider(config, async (user) => {
-    v.contents.secrets.finapi = { ...config, user };
-    await v.save();
+  const config = v.contents.secrets.enableBanking;
+  if (!config) throw new Error('Hinterlege zuerst deinen Bankzugang in den Einstellungen.');
+  provider ??= new EnableBanking(config, {
+    host: testServer,
+    saveLinks: async (links) => {
+      v.contents.secrets.enableBanking = { ...config, links };
+      await v.save();
+    },
   });
   return provider;
 }
-
-const makeProvider = (config: FinApiConfig, saveUser: (user: { id: string; password: string }) => Promise<void>): FinApi =>
-  new FinApi(config, { saveUser, ...(testServer ? { hosts: { access: testServer, form: testServer }, pollMs: 100 } : {}) });
 
 /** Es läuft immer nur ein Bankvorgang. Er überlebt das Sperren nicht. */
 async function withBank(busy: NonNullable<BankState['busy']>, work: (session: BankSession) => Promise<string[] | void>): Promise<void> {
@@ -70,10 +71,22 @@ async function withBank(busy: NonNullable<BankState['busy']>, work: (session: Ba
   try {
     const problems = await work({
       signal: controller.signal,
-      open: (url) => {
+      authorize: (url) => new Promise<URL>((resolve, reject) => {
+        const stop = () => reject(new BankError('Du hast das Warten auf die Bank beendet.'));
+        if (controller.signal.aborted) return stop();
+        controller.signal.addEventListener('abort', stop, { once: true });
         openBankPage(url);
+        bankPage = {
+          url,
+          answer: (address) => {
+            controller.signal.removeEventListener('abort', stop);
+            bankPage = undefined;
+            setBank({ waiting: false });
+            resolve(address);
+          },
+        };
         setBank({ waiting: true });
-      },
+      }),
     });
     setBank({ problems: problems ?? [] });
   } finally {
@@ -85,22 +98,28 @@ async function withBank(busy: NonNullable<BankState['busy']>, work: (session: Ba
 
 function openBankPage(url: string): void {
   const { protocol, hostname } = new URL(url);
-  const trusted = protocol === 'https:' && (hostname === 'finapi.io' || hostname.endsWith('.finapi.io'));
-  if (!trusted && !(testServer && url.startsWith(testServer))) throw new BankError('finAPI hat eine unerwartete Adresse geliefert. Sie wurde nicht geöffnet.');
-  bankPage = url;
+  const trusted = protocol === 'https:' && (hostname === 'enablebanking.com' || hostname.endsWith('.enablebanking.com'));
+  if (!trusted && !(testServer && url.startsWith(testServer))) throw new BankError('Enable Banking hat eine unerwartete Adresse geliefert. Sie wurde nicht geöffnet.');
   if (!testServer) void shell.openExternal(url);
 }
 
-async function pull(): Promise<void> {
-  const api = finapi();
-  await apply({ type: 'bank', snapshot: await api.snapshot(hasBankAccounts() ? getData().lastSync : undefined) });
+/** Holt neue Umsätze, ohne `only` von allen Banken. */
+async function pull(session: BankSession, only?: string): Promise<string[]> {
+  const api = access();
+  const updated = new Map(getData().accounts.map((a) => [a.id, a.updatedAt]));
+  const { snapshot, problems } = await api.fetch((id) => updated.get(id), session, only);
+  await apply({ type: 'bank', snapshot });
+  return problems;
+}
+
+/** Fragt offene Überweisungen nach. Manche Banken melden nie einen Abschluss, deshalb nur zwei Wochen lang. */
+async function checkPending(): Promise<void> {
+  const oldest = new Date(Date.now() - 14 * 86_400_000).toISOString();
   for (const p of getData().payments) {
-    if (p.status !== 'gesendet' || !p.remoteId || !['OPEN', 'PENDING'].includes(p.bankStatus ?? '')) continue;
+    if (p.status !== 'gesendet' || !p.pending || !p.remoteId || p.createdAt < oldest) continue;
     try {
-      const { status, message } = await api.paymentStatus(p.kind, p.remoteId);
-      if (status === p.bankStatus) continue;
-      const rejected = status === 'NOT_SUCCESSFUL' || status === 'DISCARDED';
-      await apply({ type: 'payment/save', payment: { ...p, bankStatus: status, status: rejected ? 'fehler' : 'gesendet', message: rejected ? (message ?? 'Die Bank hat den Auftrag abgelehnt.') : undefined } });
+      const result = await access().paymentStatus(p.remoteId);
+      if (result.state === 'fehler' || (result.state === 'fertig' && !result.pending)) await apply({ type: 'payment/save', payment: settle(p, result) });
     } catch {
       // Der nächste Abruf versucht es wieder.
     }
@@ -115,11 +134,10 @@ const findPayment = (id: string): Payment => {
   return p;
 };
 
-function settle(p: Payment, result: FormOutcome): Payment {
+function settle(p: Payment, result: PaymentOutcome): Payment {
   switch (result.state) {
-    case 'fertig': return { ...p, status: 'gesendet', remoteId: result.remoteId, bankStatus: result.bankStatus, message: undefined };
-    case 'fehler': return { ...p, status: 'fehler', message: result.message };
-    case 'abgebrochen': return { ...p, status: 'entwurf', formId: undefined, message: result.message };
+    case 'fertig': return { ...p, status: 'gesendet', pending: result.pending, message: undefined };
+    case 'fehler': return { ...p, status: 'fehler', pending: undefined, message: result.message };
     case 'unklar': return { ...p, status: 'unklar', message: result.message };
   }
 }
@@ -154,10 +172,10 @@ type Handlers = { [K in (typeof CALLS)[number]]: Api[K] };
 
 const handlers: Handlers = {
   status: async () => {
-    const config = vault?.contents.secrets.finapi;
+    const config = vault?.contents.secrets.enableBanking;
     return {
       vault: vault ? 'offen' : Vault.exists(vaultPath()) ? 'gesperrt' : 'fehlt',
-      finapi: config && { environment: config.environment, clientId: config.clientId },
+      access: config && { applicationId: config.applicationId, redirectUrl: config.redirectUrl },
     };
   },
   create: async (password) => {
@@ -176,44 +194,52 @@ const handlers: Handlers = {
     if (action.type === 'payment/save') {
       const old = getData().payments.find((p) => p.id === action.payment.id);
       if (old && !['entwurf', 'fehler'].includes(old.status)) throw new Error('Dieser Auftrag ist schon unterwegs und lässt sich nicht mehr ändern.');
-      const { status: _, formId: __, remoteId: ___, bankStatus: ____, ...fields } = action.payment;
+      const { status: _, remoteId: __, pending: ___, ...fields } = action.payment;
       return apply({ type: 'payment/save', payment: { ...fields, status: 'entwurf' } });
     }
     await apply(action, false);
   },
-  setFinapi: async ({ environment, clientId, clientSecret }) => {
+  setAccess: async ({ applicationId, privateKey, redirectUrl }) => {
     const v = opened();
     if (running) throw new Error('Warte, bis der laufende Vorgang mit der Bank fertig ist.');
-    const old = v.contents.secrets.finapi;
-    const config: FinApiConfig = { environment, clientId: clientId.trim(), clientSecret: clientSecret.trim() };
-    if (!config.clientId || !config.clientSecret) throw new Error('Trage Client-ID und Client-Secret ein.');
-    const sameClient = old?.environment === environment && old.clientId === config.clientId;
-    if (!sameClient && hasBankAccounts()) throw new Error('Trenne zuerst deine Bankkonten. Sie gehören zum bisherigen finAPI-Zugang.');
-    if (sameClient) config.user = old.user;
-    await makeProvider(config, async () => {}).check();
-    v.contents.secrets.finapi = config;
+    const old = v.contents.secrets.enableBanking;
+    const same = old?.applicationId === applicationId.trim();
+    const key = privateKey?.trim() || (same ? old.privateKey : undefined);
+    if (!applicationId.trim() || !key) throw new Error('Trage die Anwendungs-ID ein und wähle die Schlüsseldatei.');
+    if (!URL.canParse(redirectUrl.trim()) || new URL(redirectUrl.trim()).protocol !== 'https:') throw new Error('Die Rückkehradresse muss mit https:// beginnen.');
+    if (!same && hasBankAccounts()) throw new Error('Trenne zuerst deine Bankkonten. Sie gehören zur bisherigen Anwendung.');
+    const config: EnableBankingConfig = { applicationId: applicationId.trim(), privateKey: key, redirectUrl: redirectUrl.trim(), links: same ? old.links : [] };
+    await new EnableBanking(config, { host: testServer, saveLinks: async () => {} }).check();
+    v.contents.secrets.enableBanking = config;
     provider = undefined;
     await v.save();
   },
-  connectBank: () => withBank('verbinden', async (s) => {
-    await finapi().connect(s);
-    await pull();
-  }),
+  banks: (country) => access().banks(country),
+  connectBank: (chosen, business) => withBank('verbinden', async (s) => pull(s, await access().connect(chosen, business, s))),
   sync: () => withBank('abrufen', async (s) => {
-    const problems = await finapi().refresh(s);
-    await pull();
+    const problems = await pull(s);
+    await checkPending();
     return problems;
   }),
+  finishBankPage: async () => {
+    if (!bankPage) throw new Error('Gerade wartet keine Bankseite.');
+    const text = (await clipboard.readText()).trim();
+    const expected = opened().contents.secrets.enableBanking?.redirectUrl;
+    if (!expected || !text.startsWith(expected) || !URL.canParse(text)) throw new Error(`In der Zwischenablage liegt nicht die richtige Adresse. Sie beginnt mit ${expected}`);
+    // Der Code darin gilt nur einmal, soll aber trotzdem nicht liegen bleiben.
+    await clipboard.clear();
+    bankPage.answer(new URL(text));
+  },
   cancelBank: async () => running?.abort(),
   reopenBankPage: async () => {
-    if (bankPage) openBankPage(bankPage);
+    if (bankPage) openBankPage(bankPage.url);
   },
   removeConnection: async (accountId) => {
     const account = getData().accounts.find((a) => a.id === accountId);
     if (account?.source.kind !== 'bank') throw new Error('Dieses Konto hat keine Bankverbindung.');
     const { connectionId } = account.source;
     await withBank('verbinden', async () => {
-      await finapi().disconnect(connectionId);
+      await access().disconnect(connectionId);
       for (const a of getData().accounts) {
         if (a.source.kind === 'bank' && a.source.connectionId === connectionId) await apply({ type: 'account/delete', id: a.id });
       }
@@ -224,7 +250,7 @@ const handlers: Handlers = {
     if (payment.status !== 'entwurf' && payment.status !== 'fehler') throw new Error('Dieser Auftrag wurde schon gesendet.');
     const problems = paymentProblems(payment, getData());
     if (problems.length) throw new Error(problems.join(' '));
-    const { source } = getData().accounts.find((a) => a.id === payment.accountId)!;
+    const { source, iban } = getData().accounts.find((a) => a.id === payment.accountId)!;
     if (source.kind === 'demo') {
       return apply({ type: 'payment/save', payment: { ...payment, status: 'gesendet', message: 'Demo: Dieser Auftrag ging an keine Bank.' } });
     }
@@ -239,14 +265,14 @@ const handlers: Handlers = {
         await v.save();
         if (vault === v) send('data', v.contents.data);
       };
-      const result = await finapi().submit(payment, source.remoteId, s, (formId) => store({ ...payment, status: 'freigabe', formId, message: undefined }));
+      const result = await access().submit(payment, iban!, source.connectionId, s, (remoteId) => store({ ...payment, status: 'freigabe', remoteId, message: undefined }));
       if (vault === v) await store(settle(current, result));
     });
   },
   checkPayment: async (id) => {
     const p = findPayment(id);
-    if (p.status !== 'unklar' || !p.formId) throw new Error('Für diesen Auftrag gibt es nichts zu prüfen.');
-    await apply({ type: 'payment/save', payment: settle(p, await finapi().checkForm(p.formId, p.kind)) });
+    if (p.status !== 'unklar' || !p.remoteId) throw new Error('Für diesen Auftrag gibt es nichts zu prüfen.');
+    await apply({ type: 'payment/save', payment: settle(p, await access().paymentStatus(p.remoteId)) });
   },
   saveFile: async (name, bytes) => {
     opened();

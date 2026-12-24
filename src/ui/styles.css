@@ -165,6 +165,8 @@ dialog footer > .quiet:first-child, dialog footer > .danger:first-child, dialog 
 .choices { display: grid; gap: 10px; }
 .choices button { display: grid; gap: 3px; text-align: left; padding: 14px 16px; }
 .choices span { color: var(--muted); }
+.choices.banks { height: 320px; overflow-y: auto; align-content: start; gap: 6px; }
+.choices.banks button { padding: 9px 12px; }
 .grid { display: grid; grid-template-columns: 2fr 1.2fr; gap: 12px; align-items: end; }
 .grid .full { grid-column: 1 / -1; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }

@@ -7,10 +7,10 @@ export function Welcome({ onAdd, onSettings }: { onAdd(): void; onSettings(): vo
   const { dispatch, attempt } = useStore();
   return (
     <Empty title="Hier erscheinen deine Konten">
-      <p>Für echte Bankkonten hinterlegst du einmal deinen finAPI-Zugang und meldest dich dann bei deiner Bank an. Oder du siehst dich erst mit erfundenen Daten um.</p>
+      <p>Für echte Bankkonten hinterlegst du einmal deinen Zugang bei Enable Banking und meldest dich dann bei deiner Bank an. Oder du siehst dich erst mit erfundenen Daten um.</p>
       <div className="row">
         <button className="primary" onClick={() => void attempt(() => dispatch({ type: 'demo/load', data: demoData(today()) }))}>Mit Demodaten umsehen</button>
-        <button onClick={onSettings}>finAPI-Zugang hinterlegen</button>
+        <button onClick={onSettings}>Bankzugang einrichten</button>
         <button onClick={onAdd}>Konto hinzufügen</button>
       </div>
     </Empty>

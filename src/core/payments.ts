@@ -18,6 +18,12 @@ export function paymentProblems(p: PaymentFields, data: Pick<Data, 'accounts'>, 
   const account = data.accounts.find((a) => a.id === p.accountId);
   if (!account) out.push('Wähle ein Konto aus.');
   else if (account.source.kind === 'manuell') out.push('Von einem manuell geführten Konto kann nicht gesendet werden.');
+  if (account?.source.kind === 'bank') {
+    if (p.kind !== 'ueberweisung') out.push('Daueraufträge und Lastschriften gehen über diesen Bankzugang nicht. Lege sie bei deiner Bank an.');
+    if (p.orders.length > 1) out.push('Über diesen Bankzugang geht nur ein Empfänger je Überweisung.');
+    if (p.orders.some((o) => o.endToEndId)) out.push('Über diesen Bankzugang lässt sich keine Referenz mitgeben. Schreibe sie in den Verwendungszweck.');
+    if (!account.iban) out.push('Von diesem Konto kennt HoneyHoney keine IBAN. Es kann nicht senden.');
+  }
   if (!p.orders.length) out.push('Füge mindestens einen Empfänger hinzu.');
   if (p.kind === 'dauerauftrag' && p.orders.length > 1) out.push('Ein Dauerauftrag hat genau einen Empfänger.');
   p.orders.forEach((o, i) => {

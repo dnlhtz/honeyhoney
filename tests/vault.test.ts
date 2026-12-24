@@ -6,7 +6,7 @@ import { emptyData, reduce } from '../src/core/store.ts';
 import { Vault } from '../src/main/vault.ts';
 
 const PASSWORD = 'ein langes Passwort';
-const contents = () => ({ data: emptyData(), secrets: { finapi: { environment: 'sandbox' as const, clientId: 'id', clientSecret: 'sehr-geheim' } } });
+const contents = () => ({ data: emptyData(), secrets: { enableBanking: { applicationId: 'id', privateKey: 'sehr-geheim', redirectUrl: 'https://localhost/', links: [] } } });
 const place = async () => join(await mkdtemp(join(tmpdir(), 'honey-')), 'tresor', 'tresor.honey');
 
 describe('Tresor', () => {
@@ -14,7 +14,7 @@ describe('Tresor', () => {
     const path = await place();
     await Vault.create(path, PASSWORD, contents());
     expect((await readFile(path)).includes('sehr-geheim')).toBe(false);
-    expect((await Vault.open(path, PASSWORD)).contents.secrets.finapi?.clientSecret).toBe('sehr-geheim');
+    expect((await Vault.open(path, PASSWORD)).contents.secrets.enableBanking?.privateKey).toBe('sehr-geheim');
     await expect(Vault.open(path, 'falsches Passwort')).rejects.toThrow('Das Passwort stimmt nicht.');
     await expect(Vault.create(path, PASSWORD, contents())).rejects.toThrow('Es gibt schon einen Tresor.');
   });
