@@ -6,12 +6,16 @@ import { emptyData, reduce, type Action } from '../core/store.ts';
 import { paymentProblems } from '../core/payments.ts';
 import { EnableBanking, type EnableBankingConfig } from '../bank/enablebanking.ts';
 import { BankError, type BankProvider, type BankSession, type PaymentOutcome } from '../bank/provider.ts';
+import { fetchQuotes } from '../quotes/yahoo.ts';
+import { quoteWishes } from '../core/depot.ts';
+import { today } from '../core/dates.ts';
 import { Vault } from './vault.ts';
 import { CALLS, type Api, type BankState } from './api.ts';
 
 // Tests bekommen ein eigenes Verzeichnis und einen Ersatzserver. In der fertigen App ist beides abgeschaltet.
 const testDir = app.isPackaged ? undefined : process.env.HONEY_DIR;
 const testServer = app.isPackaged ? undefined : process.env.HONEY_BANK;
+const testQuotes = app.isPackaged ? undefined : process.env.HONEY_QUOTES;
 // Die Oberfläche ist deutsch, also auch Datumsfelder und PDF-Ansicht.
 app.commandLine.appendSwitch('lang', 'de');
 if (testDir) app.setPath('userData', testDir);
@@ -22,6 +26,7 @@ let vault: Vault | undefined;
 let provider: BankProvider | undefined;
 let bank: BankState = { waiting: false, problems: [] };
 let running: AbortController | undefined;
+let quoting: Promise<{ updated: number; missing: number; problems: string[] }> | undefined;
 /** Die offene Bankseite und wohin ihre Antwort geht. */
 let bankPage: { url: string; answer(address: URL): void } | undefined;
 
@@ -275,6 +280,19 @@ const handlers: Handlers = {
     const p = findPayment(id);
     if (p.status !== 'unklar' || !p.remoteId) throw new Error('Für diesen Auftrag gibt es nichts zu prüfen.');
     await apply({ type: 'payment/save', payment: settle(p, await access().paymentStatus(p.remoteId)) });
+  },
+  updateQuotes: () => {
+    const v = opened();
+    // Zwei Abrufe gleichzeitig wären nur doppelte Last für die Kursquelle.
+    quoting ??= (async () => {
+      const { wanted, missing } = quoteWishes(v.contents.data.trades, v.contents.data.symbols);
+      if (!wanted.length) return { updated: 0, missing, problems: [] };
+      const { quotes, symbols, problems } = await fetchQuotes(wanted, today(), testQuotes ? { host: testQuotes } : { pauseMs: 250 });
+      if (vault !== v) throw new Error('Der Tresor wurde gesperrt, bevor die Kurse da waren.');
+      if (symbols.length) await apply({ type: 'quote/fetched', quotes, symbols, at: new Date().toISOString() });
+      return { updated: symbols.length, missing, problems };
+    })().finally(() => { quoting = undefined; });
+    return quoting;
   },
   saveFile: async (name, bytes) => {
     opened();

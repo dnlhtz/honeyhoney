@@ -34,6 +34,8 @@ export interface Api {
   removeConnection(accountId: string): Promise<void>;
   send(paymentId: string): Promise<void>;
   checkPayment(paymentId: string): Promise<void>;
+  /** Holt Kurse für alle gehaltenen Wertpapiere mit ISIN oder Kürzel. `missing`: so viele haben keines von beiden. */
+  updateQuotes(): Promise<{ updated: number; missing: number; problems: string[] }>;
   saveFile(name: string, bytes: Uint8Array): Promise<boolean>;
   addStatement(id: string, bytes: Uint8Array): Promise<void>;
   readStatement(id: string): Promise<Uint8Array>;
@@ -47,5 +49,5 @@ export interface Api {
 
 export const CALLS = [
   'status', 'create', 'unlock', 'lock', 'changePassword', 'dispatch', 'setAccess', 'banks', 'connectBank', 'finishBankPage', 'sync', 'cancelBank', 'reopenBankPage',
-  'removeConnection', 'send', 'checkPayment', 'saveFile', 'addStatement', 'readStatement', 'deleteStatement', 'backup', 'restore',
+  'removeConnection', 'send', 'checkPayment', 'updateQuotes', 'saveFile', 'addStatement', 'readStatement', 'deleteStatement', 'backup', 'restore',
 ] as const satisfies (keyof Api)[];

@@ -214,7 +214,7 @@ legend { font-weight: 600; padding: 0 8px 0 0; }
 .alloc { display: flex; gap: 2px; height: 18px; max-width: 980px; }
 .alloc i { border-radius: 4px; min-width: 3px; }
 .alloc-legend { display: flex; flex-wrap: wrap; gap: 6px 22px; }
-.quotes { display: grid; grid-template-columns: 1fr 120px; gap: 8px 12px; align-items: center; max-height: 50vh; overflow-y: auto; }
+.quotes { display: grid; grid-template-columns: 1fr 190px 120px; gap: 8px 12px; align-items: center; max-height: 50vh; overflow-y: auto; }
 .chart .band { fill: transparent; }
 .chart .band.on { fill: var(--well); }
 .axis line { stroke: var(--line); }

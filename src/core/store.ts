@@ -1,10 +1,10 @@
-import type { Account, Budget, Category, Data, Holding, Payment, Quote, Rule, Settings, Split, Statement, Template, Trade, Tx } from './types.ts';
+import type { Account, Budget, Category, Data, Holding, Payment, Quote, Rule, SecuritySymbol, Settings, Split, Statement, Template, Trade, Tx } from './types.ts';
 import { categorize, defaultCategories, withDescendants } from './categories.ts';
 
 export function emptyData(): Data {
   return {
     version: 1, accounts: [], transactions: [], categories: defaultCategories(), rules: [], budgets: [], payments: [],
-    templates: [], holdings: [], trades: [], quotes: [], statements: [], settings: { autoLockMinutes: 10, syncOnOpen: false },
+    templates: [], holdings: [], trades: [], quotes: [], symbols: [], statements: [], settings: { autoLockMinutes: 10, syncOnOpen: false },
   };
 }
 
@@ -41,6 +41,9 @@ export type Action =
   | { type: 'trade/add'; trades: Trade[] }
   | { type: 'trade/delete'; id: string }
   | { type: 'quote/save'; quotes: Quote[] }
+  | { type: 'quote/fetched'; quotes: Quote[]; symbols: SecuritySymbol[]; at: string }
+  /** Ein leeres Kürzel entfernt die Zuordnung, dann wird wieder über die ISIN gesucht. */
+  | { type: 'symbol/save'; key: string; symbol: string }
   | { type: 'statement/add'; statement: Statement }
   | { type: 'statement/delete'; id: string }
   | { type: 'settings'; settings: Settings }
@@ -156,9 +159,14 @@ export function reduce(data: Data, action: Action): Data {
       return { ...data, trades: [...data.trades, ...action.trades.filter((t) => !known.has(t.id))] };
     }
     case 'trade/delete': return { ...data, trades: drop(data.trades, action.id) };
-    case 'quote/save': {
-      const fresh = new Set(action.quotes.map((q) => `${q.key}|${q.date}`));
-      return { ...data, quotes: [...data.quotes.filter((q) => !fresh.has(`${q.key}|${q.date}`)), ...action.quotes] };
+    case 'quote/save': return { ...data, quotes: withQuotes(data.quotes, action.quotes) };
+    case 'quote/fetched': {
+      const fresh = new Map(action.symbols.map((s) => [s.key, s]));
+      return { ...data, quotes: withQuotes(data.quotes, action.quotes), symbols: [...data.symbols.filter((s) => !fresh.has(s.key)), ...fresh.values()], quotesAt: action.at };
+    }
+    case 'symbol/save': {
+      const rest = data.symbols.filter((s) => s.key !== action.key);
+      return { ...data, symbols: action.symbol.trim() ? [...rest, { key: action.key, symbol: action.symbol.trim(), manual: true }] : rest };
     }
     case 'statement/add': return { ...data, statements: put(data.statements, action.statement) };
     case 'statement/delete': return { ...data, statements: drop(data.statements, action.id) };
@@ -170,6 +178,13 @@ export function reduce(data: Data, action: Action): Data {
       return cleaned.accounts.length ? cleaned : { ...emptyData(), settings: data.settings };
     }
   }
+}
+
+/** Je Wertpapier und Tag gibt es einen Kurs, der neuere gewinnt. */
+function withQuotes(old: Quote[], fresh: Quote[]): Quote[] {
+  const id = (q: Quote) => `${q.key}|${q.date}`;
+  const ids = new Set(fresh.map(id));
+  return [...old.filter((q) => !ids.has(id(q))), ...new Map(fresh.map((q) => [id(q), q])).values()];
 }
 
 function mergeBank(data: Data, snap: BankSnapshot): Data {

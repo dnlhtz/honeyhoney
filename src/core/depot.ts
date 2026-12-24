@@ -65,11 +65,14 @@ export function replay(trades: Trade[]): { lots: Map<string, Lot>; effects: Effe
 
 type Price = { date: string; price: number };
 
-/** Bekannte Kurse je Wertpapier: aus Käufen und Verkäufen und von Hand eingetragen. Am selben Tag gilt der eingetragene. */
+/** Bekannte Kurse je Wertpapier: aus Käufen und Verkäufen, abgerufen oder eingetragen. Am selben Tag schlägt ein Kurs die Buchung. */
 function priceBook(trades: Trade[], quotes: Quote[]): Map<string, Price[]> {
   const book = new Map<string, Price[]>();
   const add = (key: string, date: string, price: number) => {
-    if (price > 0) book.set(key, [...(book.get(key) ?? []), { date, price }]);
+    if (!(price > 0)) return;
+    const list = book.get(key);
+    if (list) list.push({ date, price });
+    else book.set(key, [{ date, price }]);
   };
   for (const t of trades) if (!isIncome(t.kind)) add(securityKey(t), t.date, t.price);
   for (const q of quotes) add(q.key, q.date, q.price);
@@ -236,4 +239,20 @@ export function incomeMonths(trades: Trade[], day: string): { month: string; rec
     if (again && trade.date > yearAgo && held > EPS && now > EPS) again.expected += Math.round((trade.amount / held) * now);
   }
   return [...rows.values()];
+}
+
+/** Welche Wertpapiere einen Kursabruf brauchen: alle noch gehaltenen ab ihrem ersten Tag, danach nur die letzten Tage neu. */
+export function quoteWishes(trades: Trade[], symbols: { key: string; symbol: string; through?: string; manual?: boolean }[]) {
+  const known = new Map(symbols.map((s) => [s.key, s]));
+  const first = new Map<string, string>();
+  for (const t of trades) {
+    const key = securityKey(t);
+    if (!first.has(key) || t.date < first.get(key)!) first.set(key, t.date);
+  }
+  const held = [...replay(trades).lots.values()].filter((lot) => lot.quantity > EPS);
+  const wanted = held.filter((lot) => lot.isin || known.has(lot.key)).map((lot) => {
+    const entry = known.get(lot.key);
+    return { key: lot.key, name: lot.name, isin: lot.isin, symbol: entry?.manual || !lot.isin ? entry?.symbol : undefined, from: entry?.through ? addDays(entry.through, -7) : first.get(lot.key)! };
+  });
+  return { wanted, missing: held.length - wanted.length };
 }

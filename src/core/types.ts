@@ -180,6 +180,16 @@ export interface Quote {
   price: number;
 }
 
+/** Unter welchem Kürzel ein Wertpapier bei der Kursquelle läuft. */
+export interface SecuritySymbol {
+  key: string;
+  symbol: string;
+  /** Bis zu diesem Tag sind Kurse abgerufen. */
+  through?: string;
+  /** Vom Nutzer eingetragen statt über die ISIN gefunden. */
+  manual?: boolean;
+}
+
 export interface Statement {
   id: string;
   accountId: string;
@@ -191,6 +201,8 @@ export interface Statement {
 export interface Settings {
   autoLockMinutes: number;
   syncOnOpen: boolean;
+  /** Kurse beim Öffnen der Wertpapiere abrufen. Fehlt die Angabe, gilt ja. */
+  fetchQuotes?: boolean;
 }
 
 export interface Data {
@@ -205,6 +217,9 @@ export interface Data {
   holdings: Holding[];
   trades: Trade[];
   quotes: Quote[];
+  symbols: SecuritySymbol[];
+  /** Letzter Kursabruf. */
+  quotesAt?: string;
   statements: Statement[];
   settings: Settings;
   lastSync?: string;

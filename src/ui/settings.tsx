@@ -48,6 +48,8 @@ export function SettingsView() {
           </select>
         </Field>
         <label className="check"><input type="checkbox" checked={settings.syncOnOpen} onChange={(e) => void attempt(() => dispatch({ type: 'settings', settings: { ...settings, syncOnOpen: e.target.checked } }))} /> Umsätze beim Öffnen abrufen</label>
+        <label className="check"><input type="checkbox" checked={settings.fetchQuotes !== false} onChange={(e) => void attempt(() => dispatch({ type: 'settings', settings: { ...settings, fetchQuotes: e.target.checked } }))} /> Kurse für Wertpapiere automatisch abrufen</label>
+        <p className="muted">Die Kurse kommen von Yahoo Finance. Dorthin gehen nur die ISINs oder Kürzel deiner Wertpapiere, keine Stückzahlen und keine Beträge.</p>
       </section>
       <section>
         <h2>Tresor</h2>

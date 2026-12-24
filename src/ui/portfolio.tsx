@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Account, AssetKind, Trade, TradeKind } from '../core/types.ts';
 import { formatDate, formatMoney } from '../core/format.ts';
 import { addDays, today } from '../core/dates.ts';
@@ -48,6 +48,20 @@ export function Portfolio({ account, onEdit, onAdd }: { account?: Account; onEdi
   const blank = (): Trade => ({ id: newId(), accountId: target!.id, date: now, kind: 'kauf', name: '', asset: 'etf', quantity: 0, price: 0, amount: 0, fees: 0, taxes: 0 });
   const rows = trades.toSorted((a, b) => b.date.localeCompare(a.date));
 
+  const updateQuotes = async () => {
+    const { updated, missing, problems } = await api.updateQuotes();
+    if (problems.length) throw new Error(`${updated ? `Kurse für ${updated} Wertpapiere abgerufen. ` : ''}${problems.join(' ')}`);
+    if (!updated) throw new Error('Kein Wertpapier hat eine ISIN oder ein Kürzel. Trage eines davon ein, dann findet HoneyHoney die Kurse.');
+    return `Kurse für ${updated} Wertpapiere abgerufen${missing ? `, ${missing} ohne ISIN oder Kürzel bleiben beim alten Kurs` : ''}`;
+  };
+  // Beim Öffnen einmal still, höchstens alle sechs Stunden. Fehler zeigt erst der Knopf.
+  const autoFetched = useRef(false);
+  useEffect(() => {
+    if (autoFetched.current || data.settings.fetchQuotes === false || !trades.length) return;
+    autoFetched.current = true;
+    if (!data.quotesAt || Date.now() - Date.parse(data.quotesAt) > 6 * 3_600_000) void api.updateQuotes().catch(() => undefined);
+  }, [data.settings.fetchQuotes, data.quotesAt, trades.length]);
+
   const importFile = async (file: File) => {
     const { trades: read, skipped } = importTrades(decodeText(new Uint8Array(await file.arrayBuffer())), target!.id);
     const known = new Set(data.trades.map((t) => t.id));
@@ -69,6 +83,7 @@ export function Portfolio({ account, onEdit, onAdd }: { account?: Account; onEdi
         <select aria-label="Zeitraum" value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)}>{Object.entries(PERIODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <span className="grow" />
         <button className="primary" onClick={() => setEditing(blank())}>Buchung eintragen</button>
+        {held.length > 0 && <button onClick={() => void attempt(async () => { const message = await updateQuotes(); void attempt(async () => {}, message); })}>Kurse abrufen</button>}
         {held.length > 0 && <button onClick={() => setPricing(true)}>Kurse eintragen</button>}
         <button onClick={() => fileInput.current?.click()}>Importieren</button>
         <input ref={fileInput} type="file" hidden data-testid="import-trades" accept=".csv,.txt" onChange={(e) => {
@@ -93,7 +108,7 @@ export function Portfolio({ account, onEdit, onAdd }: { account?: Account; onEdi
           <section>
             <h2>Wertentwicklung</h2>
             <BalanceChart points={history} label="Wert der Wertpapiere im Zeitraum" />
-            <p className="muted">Bewertet mit dem letzten bekannten Kurs: aus deinen Käufen und Verkäufen oder von dir eingetragen.</p>
+            <p className="muted">{data.quotesAt ? `Kurse von Yahoo Finance, zuletzt abgerufen am ${new Date(data.quotesAt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}, ohne Gewähr. Wo keiner vorliegt, gilt der letzte Kurs aus deinen Buchungen oder dein eingetragener.` : 'Bewertet mit dem letzten bekannten Kurs: aus deinen Käufen und Verkäufen oder von dir eingetragen.'}</p>
           </section>
           <section>
             <h2>Positionen</h2>
@@ -228,28 +243,37 @@ function TradeDialog({ initial, depots, isNew, onClose }: { initial: Trade; depo
   );
 }
 
-function QuotesDialog({ held, onClose }: { held: { key: string; name: string; price?: number; priceDate?: string }[]; onClose(): void }) {
-  const { dispatch, attempt } = useStore();
+function QuotesDialog({ held, onClose }: { held: { key: string; name: string; isin?: string; price?: number; priceDate?: string }[]; onClose(): void }) {
+  const { data, dispatch, attempt } = useStore();
   const [date, setDate] = useState(today());
   const [prices, setPrices] = useState<Record<string, string>>({});
+  const saved = useMemo(() => new Map(data.symbols.map((s) => [s.key, s.symbol])), [data.symbols]);
+  const [symbols, setSymbols] = useState<Record<string, string>>({});
   const quotes = held.flatMap((p) => {
     const price = parseDecimal(prices[p.key] ?? '');
     return price && price > 0 ? [{ key: p.key, date, price }] : [];
   });
+  const changed = Object.entries(symbols).filter(([key, symbol]) => symbol.trim() !== (saved.get(key) ?? ''));
+  const save = async () => {
+    for (const [key, symbol] of changed) await dispatch({ type: 'symbol/save', key, symbol });
+    if (quotes.length) await dispatch({ type: 'quote/save', quotes });
+  };
   return (
-    <Dialog title="Kurse eintragen" onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); void attempt(() => dispatch({ type: 'quote/save', quotes }), 'Kurse gespeichert').then((ok) => ok && onClose()); }}>
-        <p className="muted">HoneyHoney ruft noch keine Börsenkurse ab. Trage den aktuellen Kurs je Stück in Euro ein, leere Felder bleiben unverändert.</p>
-        <Field label="Kurse vom"><input type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+    <Dialog title="Kurse eintragen" onClose={onClose} wide>
+      <form onSubmit={(e) => { e.preventDefault(); void attempt(save, 'Gespeichert').then((ok) => ok && onClose()); }}>
+        <p className="muted">Kurse ruft HoneyHoney über die ISIN bei Yahoo Finance ab. Findet es ein Wertpapier nicht oder am falschen Handelsplatz, trage das Kürzel von dort ein, zum Beispiel EUNL.DE. Für alles andere trägst du den Kurs je Stück in Euro selbst ein.</p>
+        <Field label="Eingetragene Kurse gelten für den"><input type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <div className="quotes">
+          <small>Wertpapier</small><small>Kürzel bei Yahoo Finance</small><small>Kurs in Euro</small>
           {held.map((p) => (
-            <label key={p.key} style={{ display: 'contents' }}>
+            <div key={p.key} style={{ display: 'contents' }}>
               <span>{p.name}<small style={{ display: 'block' }}>{p.price === undefined ? 'Noch kein Kurs' : `Zuletzt ${formatMoney(Math.round(p.price * 100))} am ${formatDate(p.priceDate!)}`}</small></span>
+              <input aria-label={`Kürzel ${p.name}`} spellCheck={false} placeholder={p.isin ? 'über die ISIN' : 'keine ISIN'} value={symbols[p.key] ?? saved.get(p.key) ?? ''} onChange={(e) => setSymbols({ ...symbols, [p.key]: e.target.value })} />
               <input className="amount" inputMode="decimal" aria-label={`Kurs ${p.name}`} value={prices[p.key] ?? ''} onChange={(e) => setPrices({ ...prices, [p.key]: e.target.value })} />
-            </label>
+            </div>
           ))}
         </div>
-        <footer><button className="primary" disabled={!quotes.length || !date}>Speichern</button></footer>
+        <footer><button className="primary" disabled={(!quotes.length && !changed.length) || !date}>Speichern</button></footer>
       </form>
     </Dialog>
   );

@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startFakeBank, tx } from './fake-bank.mjs';
+import { startFakeQuotes } from './fake-quotes.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron } = require('playwright');
@@ -17,10 +18,11 @@ const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
 const server = await startFakeBank();
+const quotes = await startFakeQuotes();
 const errors = [];
 
 async function launch(name) {
-  const app = await _electron.launch({ executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env: { ...process.env, HONEY_DIR: join(dir, name), HONEY_BANK: server.url } });
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env: { ...process.env, HONEY_DIR: join(dir, name), HONEY_BANK: server.url, HONEY_QUOTES: quotes.url } });
   const page = await app.firstWindow();
   page.setDefaultTimeout(8000);
   page.on('pageerror', (e) => errors.push(e.message));
@@ -125,6 +127,25 @@ try {
     await page.getByText('1 Buchungen importiert').waitFor();
     await page.getByTestId('import-trades').setInputFiles(csv);
     await page.getByText('Alle Buchungen aus der Datei sind schon da').waitFor();
+    await page.getByRole('button', { name: 'Kurse abrufen' }).click();
+    await page.getByText('Kein Wertpapier hat eine ISIN oder ein Kürzel.').waitFor();
+    const day = new Date().toLocaleDateString('sv');
+    quotes.state.search['IE00B4L5Y983'] = [{ symbol: 'EUNL.DE', quoteType: 'ETF' }];
+    quotes.state.charts['EUNL.DE'] = { points: [['2026-01-05', 52], [day, 60]] };
+    quotes.state.charts['GOLD.TEST'] = { currency: 'USD', points: [[day, 2750]] };
+    quotes.state.charts['EURUSD=X'] = { points: [[day, 1.1]] };
+    await page.getByTestId('import-trades').setInputFiles({ ...csv, buffer: Buffer.from(csv.buffer.toString().replace(';;Importfonds', ';IE00B4L5Y983;Kursfonds')) });
+    await page.getByText('1 Buchungen importiert').waitFor();
+    await page.getByRole('button', { name: 'Kurse eintragen' }).click();
+    await page.getByLabel('Kürzel Goldbarren Beispiel').fill('GOLD.TEST');
+    await shot(page, '10d-kuerzel');
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await page.getByRole('button', { name: 'Kurse abrufen' }).click();
+    await page.getByText(/Kurse für 2 Wertpapiere abgerufen, \d+ ohne ISIN oder Kürzel/).waitFor();
+    await page.getByRole('row', { name: /Kursfonds.*240,00 €/ }).first().waitFor();
+    await page.getByRole('row', { name: /Goldbarren Beispiel.*1\.250,00 €/ }).first().waitFor();
+    await page.getByText(/Kurse von Yahoo Finance, zuletzt abgerufen am/).waitFor();
+    await shot(page, '10e-kurse');
     const path = join(dir, 'depot-export.csv');
     await answerSave(app, path);
     await page.getByRole('button', { name: 'Exportieren' }).click();
@@ -265,5 +286,6 @@ try {
   process.exitCode = 1;
 } finally {
   server.close();
+  quotes.close();
   setTimeout(() => process.exit(), 500);
 }

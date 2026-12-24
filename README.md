@@ -35,7 +35,7 @@ Eine Zustimmung gilt je nach Bank bis zu 180 Tage, danach fragt die App erneut. 
 - Import: CSV, MT940, CAMT, OFX, QIF. Export: CSV, Excel, CAMT.053, MT940, OFX
 - Kontoauszüge als PDF verschlüsselt ablegen; Sicherung und Wiederherstellung
 
-Noch nicht dabei: Daueraufträge, Lastschriften und Sammelüberweisungen an echte Banken (in den Demodaten vorhanden), Börsenkurse per Abruf (Kurse kommen aus den eigenen Buchungen oder werden eingetragen), Vergleich mit Indizes, Watchlist, Aufteilung nach Region und Branche, automatischer Abruf von PDF-Auszügen, Auslandsüberweisungen, vorhandene Daueraufträge der Bank anzeigen, Drucken, AppleScript, Erweiterungen, HBCI-Chipkarten.
+Noch nicht dabei: Daueraufträge, Lastschriften und Sammelüberweisungen an echte Banken (in den Demodaten vorhanden), Vergleich mit Indizes, Watchlist, Aufteilung nach Region und Branche, automatischer Abruf von PDF-Auszügen, Auslandsüberweisungen, vorhandene Daueraufträge der Bank anzeigen, Drucken, AppleScript, Erweiterungen, HBCI-Chipkarten.
 
 ## Aufbau
 
@@ -48,7 +48,7 @@ Noch nicht dabei: Daueraufträge, Lastschriften und Sammelüberweisungen an echt
 
 **Tresor:** AES-256-GCM, Schlüssel aus dem Passwort über scrypt. Das Passwort lässt sich nicht zurücksetzen.
 
-**Depots:** Der Einstand folgt den Durchschnittskosten, nicht der steuerlichen Reihenfolge. Beim Import gilt: Preis geteilt durch Wechselkurs ergibt Euro, Gebühren und Steuern werden als Euro gelesen.
+**Depots:** Der Einstand folgt den Durchschnittskosten, nicht der steuerlichen Reihenfolge. Kurse holt die App über die ISIN von Yahoo Finance (Tagesschlusskurse und der letzte gemeldete Kurs, in Euro umgerechnet), beim Öffnen der Wertpapiere höchstens alle sechs Stunden und über „Kurse abrufen“. Diese Schnittstelle ist nicht offiziell, kann jederzeit ausfallen und ist bisher nur gegen einen nachgestellten Server getestet. An Yahoo gehen nur ISIN oder Kürzel. Der Abruf lässt sich in den Einstellungen abschalten. Beim Import gilt: Preis geteilt durch Wechselkurs ergibt Euro, Gebühren und Steuern werden als Euro gelesen.
 
 **Zahlungen:** Freigabe und TAN laufen auf der Seite der Bank. Ist das Ergebnis unbekannt, steht der Auftrag auf „unklar“ und lässt sich erst nach einer Prüfung des Status weiterbehandeln, damit nichts doppelt gesendet wird.
 
