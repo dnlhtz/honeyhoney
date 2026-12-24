@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:app": "npm run build && node tests/app.e2e.mjs",
-    "dist": "npm run build && electron-builder --mac"
+    "dist": "npm run build && electron-builder --mac --publish never"
   },
   "build": {
     "appId": "de.honeyhoney.app",
