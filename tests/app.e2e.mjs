@@ -63,7 +63,8 @@ try {
     await page.getByText(/Noch 80,00/).waitFor();
     await page.getByLabel('Betrag Teil 2').fill('80');
     await page.getByRole('button', { name: 'Aufteilung speichern' }).click();
-    await page.getByText('Aufgeteilt in 2').waitFor();
+    // In einem schmalen Fenster ist die Spalte mit der Kategorie ausgeblendet.
+    await page.getByText('Aufgeteilt in 2').waitFor({ state: 'attached' });
   });
   await step('Export als CSV', async () => {
     const path = join(dir, 'export.csv');
@@ -183,7 +184,8 @@ try {
     await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
     await page.getByRole('button', { name: 'Öffnen', exact: true }).click();
     await page.getByRole('searchbox').fill('notiz:geprüft');
-    await page.getByText('Aufgeteilt in 2').waitFor();
+    // In einem schmalen Fenster ist die Spalte mit der Kategorie ausgeblendet.
+    await page.getByText('Aufgeteilt in 2').waitFor({ state: 'attached' });
   });
   await app.close();
 
