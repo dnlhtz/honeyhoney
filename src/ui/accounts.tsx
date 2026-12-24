@@ -19,7 +19,7 @@ function AccountFields({ value, onChange }: { value: Account; onChange(a: Accoun
         <input list="groups" value={value.group} onChange={(e) => onChange({ ...value, group: e.target.value })} />
       </Field>
       <datalist id="groups">{[...new Set(data.accounts.map((a) => a.group))].map((g) => <option key={g} value={g} />)}</datalist>
-      {manual && (
+      {manual && value.type !== 'depot' && (
         <>
           <Field label="Art">
             <select value={value.type} onChange={(e) => onChange({ ...value, type: e.target.value as AccountType })}>
@@ -82,7 +82,7 @@ export function AddAccountDialog({ onClose, onSettings }: { onClose(): void; onS
   if (draft) {
     const wrong = problem(draft);
     return (
-      <Dialog title="Konto von Hand führen" onClose={onClose}>
+      <Dialog title={draft.type === 'depot' ? 'Depot führen' : 'Konto von Hand führen'} onClose={onClose}>
         <form onSubmit={(e) => {
           e.preventDefault();
           void attempt(() => dispatch({ type: 'account/save', account: { ...draft, iban: draft.iban && normalizeIban(draft.iban) } })).then((ok) => ok && onClose());
@@ -110,6 +110,10 @@ export function AddAccountDialog({ onClose, onSettings }: { onClose(): void; onS
         <button onClick={() => setDraft({ id: newId(), name: 'Bargeld', bankName: '', type: 'bar', currency: 'EUR', group: 'Eigene', inTotal: true, balance: 0, source: { kind: 'manuell' } })}>
           <strong>Konto von Hand führen</strong>
           <span>Für Bargeld oder Banken ohne Zugang. Umsätze trägst du ein oder importierst sie aus einer Datei.</span>
+        </button>
+        <button onClick={() => setDraft({ id: newId(), name: 'Depot', bankName: '', type: 'depot', currency: 'EUR', group: 'Depots', inTotal: true, balance: 0, source: { kind: 'manuell' } })}>
+          <strong>Depot führen</strong>
+          <span>Für Aktien, ETFs und andere Wertpapiere. Käufe, Verkäufe und Dividenden trägst du ein oder importierst sie als CSV.</span>
         </button>
       </div>
     </Dialog>

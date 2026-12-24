@@ -144,6 +144,8 @@ function settle(p: Payment, result: PaymentOutcome): Payment {
 
 async function openVault(v: Vault): Promise<Data> {
   vault = v;
+  // Ältere Tresore kennen neuere Felder noch nicht.
+  v.contents.data = { ...emptyData(), ...v.contents.data };
   provider = undefined;
   bank = { waiting: false, problems: [] };
   // Eine Freigabe, die beim letzten Mal offen blieb, hat ein unbekanntes Ergebnis.

@@ -31,7 +31,7 @@ export function Reports({ onOpen }: { onOpen(query: string): void }) {
   const span = monthsIn(period).length < 12 ? { ...period, from: `${addMonths(last, -11)}-01` } : period;
   const flow = useMemo(() => monthlyFlow(transactions, data.categories, span), [transactions, data.categories, span.from, span.to]);
   const end = span.to < now ? span.to : now;
-  const history = useMemo(() => balanceHistory(accounts, transactions, span.from, end), [accounts, transactions, span.from, end]);
+  const history = useMemo(() => balanceHistory(accounts, transactions, span.from, end, data), [accounts, transactions, span.from, end, data]);
   const sums = useMemo(() => categorySums(transactions, data.categories, period, direction), [transactions, data.categories, period.from, period.to, direction]);
   const recurring = useMemo(() => findRecurring(transactions.filter((t) => t.categoryId !== TRANSFER_CATEGORY), now), [transactions, now]);
 

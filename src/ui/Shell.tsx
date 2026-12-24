@@ -6,7 +6,7 @@ import { api, useStore } from './state.tsx';
 import { Money } from './parts.tsx';
 import { AccountDialog, AddAccountDialog } from './accounts.tsx';
 import { Transactions } from './transactions.tsx';
-import { Holdings } from './holdings.tsx';
+import { Portfolio } from './portfolio.tsx';
 import { Reports } from './reports.tsx';
 import { Budgets } from './budgets.tsx';
 import { Payments } from './payments.tsx';
@@ -17,11 +17,11 @@ import { Welcome } from './welcome.tsx';
 
 export type View =
   | { page: 'umsaetze'; accountId?: string; query?: string }
-  | { page: 'auswertung' | 'budgets' | 'kategorien' | 'dokumente' | 'einstellungen' }
+  | { page: 'wertpapiere' | 'auswertung' | 'budgets' | 'kategorien' | 'dokumente' | 'einstellungen' }
   | { page: 'zahlungen'; draft?: PaymentFields };
 
 const PAGES = [
-  ['zahlungen', 'Zahlungen'], ['auswertung', 'Auswertung'], ['budgets', 'Budgets'], ['kategorien', 'Kategorien und Regeln'],
+  ['zahlungen', 'Zahlungen'], ['wertpapiere', 'Wertpapiere'], ['auswertung', 'Auswertung'], ['budgets', 'Budgets'], ['kategorien', 'Kategorien und Regeln'],
   ['dokumente', 'Kontoauszüge'], ['einstellungen', 'Einstellungen'],
 ] as const;
 
@@ -31,7 +31,7 @@ export function Shell() {
   const [editing, setEditing] = useState<Account>();
   const [adding, setAdding] = useState(false);
 
-  const balances = useMemo(() => new Map(data.accounts.map((a) => [a.id, balanceOf(a, data.transactions)])), [data.accounts, data.transactions]);
+  const balances = useMemo(() => new Map(data.accounts.map((a) => [a.id, balanceOf(a, data.transactions, data)])), [data.accounts, data.transactions, data.trades, data.quotes]);
   const groups = useMemo(() => [...Map.groupBy(data.accounts, (a) => a.group)], [data.accounts]);
   const total = data.accounts.reduce((s, a) => (a.inTotal && a.currency === 'EUR' ? s + balances.get(a.id)! : s), 0);
   const hasBank = data.accounts.some((a) => a.source.kind === 'bank');
@@ -95,13 +95,14 @@ export function Shell() {
             {bank.problems.map((p) => <span key={p}>{p}</span>)}
           </div>
         )}
-        {!data.accounts.length && !['einstellungen', 'kategorien'].includes(view.page) ? (
+        {!data.accounts.length && !['einstellungen', 'kategorien', 'wertpapiere'].includes(view.page) ? (
           <Welcome onAdd={() => setAdding(true)} onSettings={() => setView({ page: 'einstellungen' })} />
         ) : view.page === 'umsaetze' ? (
           selected?.type === 'depot' && !data.transactions.some((t) => t.accountId === selected.id)
-            ? <Holdings account={selected} onEdit={() => setEditing(selected)} />
+            ? <Portfolio key={selected.id} account={selected} onEdit={() => setEditing(selected)} onAdd={() => setAdding(true)} />
             : <Transactions key={`${view.accountId}|${view.query}`} account={selected} balance={selected ? balances.get(selected.id)! : total} initialQuery={view.query} onEdit={() => setEditing(selected)} onPay={(draft) => setView({ page: 'zahlungen', draft })} />
         ) : view.page === 'zahlungen' ? <Payments key={view.draft ? 'draft' : 'list'} draft={view.draft} />
+        : view.page === 'wertpapiere' ? <Portfolio onAdd={() => setAdding(true)} />
         : view.page === 'auswertung' ? <Reports onOpen={(query) => setView({ page: 'umsaetze', query })} />
         : view.page === 'budgets' ? <Budgets onOpen={(query) => setView({ page: 'umsaetze', query })} />
         : view.page === 'kategorien' ? <Categories />

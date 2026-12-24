@@ -11,7 +11,8 @@ function ticks(min: number, max: number): number[] {
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((f) => f * power).find((s) => s >= raw)!;
   const out: number[] = [];
-  for (let v = Math.floor(min / step) * step; v < max + step; v += step) out.push(Math.round(v));
+  // Mindestens zwei Linien, sonst hat die Achse keine Höhe.
+  for (let v = Math.floor(min / step) * step; v < max + step || out.length < 2; v += step) out.push(Math.round(v));
   return out;
 }
 
@@ -61,7 +62,7 @@ export function FlowChart({ rows }: { rows: { month: string; income: number; spe
   );
 }
 
-export function BalanceChart({ points }: { points: { date: string; balance: number }[] }) {
+export function BalanceChart({ points, label = 'Verlauf des Gesamtsaldos' }: { points: { date: string; balance: number }[]; label?: string }) {
   const [hover, setHover] = useState<number>();
   const { values, x, y, line } = useMemo(() => {
     const all = points.map((p) => p.balance);
@@ -80,7 +81,7 @@ export function BalanceChart({ points }: { points: { date: string; balance: numb
     <figure className="chart">
       <figcaption><span className="readout">{formatDate(point.date)}: {formatMoney(point.balance)}</span></figcaption>
       <svg
-        viewBox={`0 0 ${W} ${H + 24}`} role="img" aria-label="Verlauf des Gesamtsaldos" onMouseLeave={() => setHover(undefined)}
+        viewBox={`0 0 ${W} ${H + 24}`} role="img" aria-label={label} onMouseLeave={() => setHover(undefined)}
         onMouseMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           const at = (((e.clientX - box.left) / box.width) * W - LEFT) / (W - LEFT - 8);
@@ -93,6 +94,46 @@ export function BalanceChart({ points }: { points: { date: string; balance: numb
         <circle className="dot" cx={x(index)} cy={y(point.balance)} r="5" />
         <text className="tick-label" x={LEFT} y={H + 18}>{formatDate(points[0]!.date)}</text>
         <text className="tick-label" x={W - 8} y={H + 18} textAnchor="end">{formatDate(points.at(-1)!.date)}</text>
+      </svg>
+    </figure>
+  );
+}
+
+/** Erträge je Monat: erhaltene kräftig, erwartete blass darüber. */
+export function IncomeChart({ rows }: { rows: { month: string; received: number; expected: number }[] }) {
+  const [hover, setHover] = useState<number>();
+  const values = ticks(0, Math.max(...rows.map((r) => r.received + r.expected), 100));
+  const top = values.at(-1)!;
+  const height = (v: number) => ((H - 10) * v) / top;
+  const band = (W - LEFT) / rows.length;
+  const bar = Math.min(22, band - 8);
+  // Nur das obere Ende ist gerundet.
+  const column = (x: number, base: number, h: number, round: boolean) => {
+    const r = round ? Math.min(4, h) : 0;
+    return `M${x} ${base}v${-(h - r)}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}v${h - r}Z`;
+  };
+  const row = hover === undefined ? undefined : rows[hover];
+  return (
+    <figure className="chart">
+      <figcaption>
+        <span className="legend"><i className="income" /> Erhalten</span><span className="legend"><i className="income expected" /> Erwartet</span>
+        <span className="readout">{row && `${MONTHS[Number(row.month.slice(5)) - 1]} ${row.month.slice(0, 4)}: ${[row.received && `${formatMoney(row.received)} erhalten`, row.expected && `${formatMoney(row.expected)} erwartet`].filter(Boolean).join(', ') || 'nichts'}`}</span>
+      </figcaption>
+      <svg viewBox={`0 0 ${W} ${H + 24}`} role="img" aria-label="Dividenden und Zinsen je Monat" onMouseLeave={() => setHover(undefined)}>
+        <Axis values={values} y={(v) => H - height(v)} />
+        {rows.map((r, i) => {
+          const x = LEFT + band * (i + 0.5) - bar / 2;
+          const got = height(r.received);
+          const gap = r.received && r.expected ? 2 : 0;
+          return (
+            <g key={r.month} onMouseEnter={() => setHover(i)}>
+              <rect className={`band${hover === i ? ' on' : ''}`} x={LEFT + band * i} y="0" width={band} height={H} />
+              {r.received > 0 && <path className="income" d={column(x, H, got, !r.expected)} />}
+              {r.expected > 0 && <path className="income expected" d={column(x, H - got - gap, height(r.expected), true)} />}
+              <text className="tick-label" x={LEFT + band * (i + 0.5)} y={H + 18} textAnchor="middle">{r.month.endsWith('-01') ? `Jan ${r.month.slice(2, 4)}` : MONTHS[Number(r.month.slice(5)) - 1]!.slice(0, 3)}</text>
+            </g>
+          );
+        })}
       </svg>
     </figure>
   );

@@ -1,4 +1,5 @@
-import type { Account, Data, Holding, Rule, Tx } from './types.ts';
+import type { Account, Data, Rule, Trade, Tx } from './types.ts';
+import { depotValue, securityKey } from './depot.ts';
 import { categorize } from './categories.ts';
 import { addDays, addMonths, monthEnd } from './dates.ts';
 import { makeGermanIban } from './format.ts';
@@ -62,16 +63,34 @@ export function demoData(today: string): Data {
   }
   const rule = (id: string, categoryId: string, value: string, field: 'name' | 'zweck' = 'name'): Rule =>
     ({ id: `demo-r-${id}`, categoryId, mode: 'eine', conditions: value.split('|').map((v) => ({ field, op: 'enthaelt', value: v })) });
-  const holdings: Holding[] = [
-    { id: 'demo-h1', accountId: 'demo-depot', name: 'Weltaktien Index ETF (Beispiel)', quantity: 74, quote: 98.42, quoteCurrency: 'EUR', quoteDate: today, entryQuote: 81.1, value: 728_308, profit: 128_168 },
-    { id: 'demo-h2', accountId: 'demo-depot', name: 'Euro Anleihen ETF (Beispiel)', quantity: 30, quote: 47.05, quoteCurrency: 'EUR', quoteDate: today, entryQuote: 49.2, value: 141_150, profit: -6_450 },
-  ];
-  accounts[3]!.balance = holdings.reduce((s, h) => s + h.value, 0);
+  // Depot: ein Sparplan, eine Anleihe mit Ausschüttungen und eine Aktie mit Dividende und Teilverkauf.
+  const trades: Trade[] = [];
+  const trade = (date: string, kind: Trade['kind'], name: string, asset: Trade['asset'], quantity: number, price: number, extra: Partial<Trade> = {}) => {
+    if (date > today) return;
+    const income = kind === 'dividende' || kind === 'zinsen';
+    trades.push({ id: `demo-tr-${trades.length}`, accountId: 'demo-depot', date, kind, name, asset, quantity: income ? 0 : quantity, price: income ? 0 : price, amount: Math.round(quantity * price * 100), fees: 0, taxes: 0, ...extra });
+  };
+  const world = 'Weltaktien Index ETF (Beispiel)';
+  const bonds = 'Euro Anleihen ETF (Beispiel)';
+  const share = 'Maschinenbau Beispiel AG';
+  for (let i = 13; i >= 0; i--) {
+    const month = addMonths(today.slice(0, 7), -i);
+    const price = 80 + (13 - i) * 1.3 + Math.sin(i * 1.7) * 2.4;
+    trade(day(month, 5), 'kauf', world, 'etf', Math.round((400 / price) * 10_000) / 10_000, Math.round(price * 100) / 100);
+    if (i === 13) trade(day(month, 12), 'kauf', bonds, 'anleihe', 30, 49.2, { fees: 490 });
+    if (i === 12) trade(day(month, 9), 'kauf', share, 'aktie', 20, 61.5, { fees: 490 });
+    if (i === 8 || i === 2) trade(day(month, 20), 'zinsen', bonds, 'anleihe', 30, 0.62, { taxes: 491 });
+    if (i === 6) trade(day(month, 16), 'dividende', share, 'aktie', 20, 1.8, { taxes: 950 });
+    if (i === 3) trade(day(month, 11), 'verkauf', share, 'aktie', 5, 70.4, { fees: 490, taxes: 1040 });
+  }
+  const quotes = [{ key: securityKey({ name: world }), date: today, price: 98.42 }, { key: securityKey({ name: bonds }), date: today, price: 47.05 }, { key: securityKey({ name: share }), date: today, price: 72.3 }];
+  accounts[3]!.balance = depotValue(trades, quotes, today);
   const data: Data = {
     ...emptyData(),
     accounts,
     transactions,
-    holdings,
+    trades,
+    quotes,
     lastSync: `${today}T08:00:00.000Z`,
     rules: [
       rule('gehalt', 'gehalt', 'Gehalt', 'zweck'), rule('miete', 'miete', 'Hausverwaltung'), rule('energie', 'energie', 'Stadtwerke'),

@@ -1,16 +1,23 @@
 import type { Account, Budget, Category, Data, Tx } from './types.ts';
+import { depotValue } from './depot.ts';
+import { today } from './dates.ts';
 import { addDays, monthsIn, periodAt, type Period } from './dates.ts';
 import { parts, rootOf, withDescendants } from './categories.ts';
 
-export function balanceOf(account: Account, transactions: Tx[]): number {
+type Depots = Pick<Data, 'trades' | 'quotes'>;
+
+/** Depots mit eigenen Buchungen zählen mit ihrem heutigen Wert. */
+export function balanceOf(account: Account, transactions: Tx[], depots?: Depots): number {
+  const trades = account.type === 'depot' && depots ? depots.trades.filter((t) => t.accountId === account.id) : [];
+  if (trades.length) return depotValue(trades, depots!.quotes, today());
   if (account.source.kind !== 'manuell') return account.balance;
   return transactions.reduce((sum, t) => (t.accountId === account.id ? sum + t.amount : sum), account.balance);
 }
 
 /** Saldo am Ende jedes Tages, vom heutigen Saldo rückwärts gerechnet. Depots zählen mit ihrem heutigen Wert. */
-export function balanceHistory(accounts: Account[], transactions: Tx[], from: string, to: string): { date: string; balance: number }[] {
+export function balanceHistory(accounts: Account[], transactions: Tx[], from: string, to: string, depots?: Depots): { date: string; balance: number }[] {
   const ids = new Set(accounts.map((a) => a.id));
-  let balance = accounts.reduce((s, a) => s + balanceOf(a, transactions), 0);
+  let balance = accounts.reduce((s, a) => s + balanceOf(a, transactions, depots), 0);
   const byDay = new Map<string, number>();
   for (const t of transactions) {
     if (!ids.has(t.accountId)) continue;

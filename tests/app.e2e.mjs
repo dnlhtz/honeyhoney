@@ -99,10 +99,40 @@ try {
     await page.getByText('Demo: Dieser Auftrag ging an keine Bank.').waitFor();
     await shot(page, '09-zahlungen');
   });
-  await step('Depot', async () => {
+  await step('Depot: Kennzahlen, Buchung, Kurs, Import und Export', async () => {
     await side.getByRole('button', { name: /^Depot/ }).click();
-    await page.getByText('Weltaktien Index ETF (Beispiel)').waitFor();
+    await page.getByRole('cell', { name: /Weltaktien Index ETF/ }).first().waitFor();
+    await page.getByText('Zeitgewichtete Rendite').waitFor();
+    await page.getByRole('img', { name: /Aufteilung nach Anlageklasse: ETF/ }).waitFor();
     await shot(page, '10-depot');
+    await page.getByRole('button', { name: 'Buchung eintragen' }).click();
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await page.getByText('Der Name des Wertpapiers fehlt.').waitFor();
+    await page.getByLabel('Wertpapier', { exact: true }).fill('Goldbarren Beispiel');
+    await page.getByRole('combobox', { name: 'Anlageklasse' }).selectOption('rohstoff');
+    await page.getByLabel('Stück', { exact: true }).fill('0,5');
+    await page.getByLabel('Kurs je Stück in Euro').fill('2.000,00');
+    await page.getByText('Zusammen 1.000,00 €').waitFor();
+    await shot(page, '10b-buchung');
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await page.getByRole('row', { name: /Goldbarren Beispiel.*0,5.*1\.000,00 €.*0,00 €/ }).first().waitFor();
+    await page.getByRole('button', { name: 'Kurse eintragen' }).click();
+    await page.getByLabel('Kurs Goldbarren Beispiel').fill('2200');
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await page.getByRole('row', { name: /Goldbarren Beispiel.*1\.100,00 €.*100,00 €.*10,0/ }).waitFor();
+    const csv = { name: 'depot.csv', mimeType: 'text/csv', buffer: Buffer.from('Datum;ISIN;Name;Typ;Transaktion;Preis;Anzahl;Gebühren;Steuern;Währung;Wechselkurs\n02.01.2026;;Importfonds;ETF;Kauf;50;4;1;0;EUR;1\n') };
+    await page.getByTestId('import-trades').setInputFiles(csv);
+    await page.getByText('1 Buchungen importiert').waitFor();
+    await page.getByTestId('import-trades').setInputFiles(csv);
+    await page.getByText('Alle Buchungen aus der Datei sind schon da').waitFor();
+    const path = join(dir, 'depot-export.csv');
+    await answerSave(app, path);
+    await page.getByRole('button', { name: 'Exportieren' }).click();
+    await page.getByText('Datei gesichert').waitFor();
+    assert.ok(readFileSync(path, 'utf8').includes(';Importfonds;ETF;Kauf;50;4;1;0;EUR;1'));
+    await side.getByRole('button', { name: 'Wertpapiere' }).click();
+    await page.getByRole('heading', { name: 'Dividenden und Zinsen' }).scrollIntoViewIfNeeded();
+    await shot(page, '10c-dividenden');
   });
   await step('PDF ablegen und ansehen', async () => {
     await side.getByRole('button', { name: 'Kontoauszüge' }).click();
@@ -139,9 +169,22 @@ try {
   const real = await launch('bank');
   const p = real.page;
   const nav = p.getByRole('navigation');
-  await step('Eigenes Konto führen und CSV importieren', async () => {
+  await step('Leeres Depot anlegen', async () => {
     await create(p);
     await p.getByRole('main').getByRole('button', { name: 'Konto hinzufügen' }).click();
+    await p.getByRole('button', { name: /Depot führen/ }).click();
+    await p.getByRole('button', { name: 'Konto anlegen' }).click();
+    await nav.getByRole('button', { name: /^Depot/ }).click();
+    await p.getByText('Noch keine Buchungen').waitFor();
+    await p.getByRole('button', { name: 'Buchung eintragen' }).click();
+    await p.getByLabel('Wertpapier', { exact: true }).fill('Fonds');
+    await p.getByLabel('Stück', { exact: true }).fill('2');
+    await p.getByLabel('Kurs je Stück in Euro').fill('10');
+    await p.getByRole('button', { name: 'Speichern' }).click();
+    await nav.getByRole('button', { name: /^Depot.*20,00/ }).waitFor();
+  });
+  await step('Eigenes Konto führen und CSV importieren', async () => {
+    await nav.getByRole('button', { name: 'Konto hinzufügen' }).click();
     await p.getByRole('button', { name: /Konto von Hand führen/ }).click();
     await p.getByRole('button', { name: 'Konto anlegen' }).click();
     await nav.getByRole('button', { name: /^Bargeld/ }).click();

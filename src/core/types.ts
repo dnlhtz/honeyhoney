@@ -152,6 +152,34 @@ export interface Holding {
   profit?: number;
 }
 
+export type AssetKind = 'etf' | 'aktie' | 'fonds' | 'anleihe' | 'krypto' | 'rohstoff' | 'sonstige';
+export type TradeKind = 'kauf' | 'verkauf' | 'dividende' | 'zinsen' | 'einlieferung' | 'auslieferung';
+
+/** Eine Buchung in einem Depot. Alles in Euro. */
+export interface Trade {
+  id: string;
+  accountId: string;
+  date: string;
+  kind: TradeKind;
+  name: string;
+  isin?: string;
+  asset: AssetKind;
+  /** Stück und Kurs je Stück; bei Dividenden und Zinsen beide 0. */
+  quantity: number;
+  price: number;
+  /** Stück mal Kurs, bei Dividenden und Zinsen der Bruttoertrag. In Cent, ohne Gebühren und Steuern. */
+  amount: number;
+  fees: number;
+  taxes: number;
+}
+
+/** Von Hand eingetragener Kurs. `key` ist die ISIN oder, ohne ISIN, der Name in Kleinbuchstaben. */
+export interface Quote {
+  key: string;
+  date: string;
+  price: number;
+}
+
 export interface Statement {
   id: string;
   accountId: string;
@@ -175,6 +203,8 @@ export interface Data {
   payments: Payment[];
   templates: Template[];
   holdings: Holding[];
+  trades: Trade[];
+  quotes: Quote[];
   statements: Statement[];
   settings: Settings;
   lastSync?: string;

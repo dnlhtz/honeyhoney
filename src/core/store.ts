@@ -1,10 +1,10 @@
-import type { Account, Budget, Category, Data, Holding, Payment, Rule, Settings, Split, Statement, Template, Tx } from './types.ts';
+import type { Account, Budget, Category, Data, Holding, Payment, Quote, Rule, Settings, Split, Statement, Template, Trade, Tx } from './types.ts';
 import { categorize, defaultCategories, withDescendants } from './categories.ts';
 
 export function emptyData(): Data {
   return {
     version: 1, accounts: [], transactions: [], categories: defaultCategories(), rules: [], budgets: [], payments: [],
-    templates: [], holdings: [], statements: [], settings: { autoLockMinutes: 10, syncOnOpen: false },
+    templates: [], holdings: [], trades: [], quotes: [], statements: [], settings: { autoLockMinutes: 10, syncOnOpen: false },
   };
 }
 
@@ -37,6 +37,10 @@ export type Action =
   | { type: 'payment/delete'; id: string }
   | { type: 'template/save'; template: Template }
   | { type: 'template/delete'; id: string }
+  | { type: 'trade/save'; trade: Trade }
+  | { type: 'trade/add'; trades: Trade[] }
+  | { type: 'trade/delete'; id: string }
+  | { type: 'quote/save'; quotes: Quote[] }
   | { type: 'statement/add'; statement: Statement }
   | { type: 'statement/delete'; id: string }
   | { type: 'settings'; settings: Settings }
@@ -61,6 +65,7 @@ function removeAccounts(data: Data, gone: Set<string>): Data {
     accounts: data.accounts.filter((a) => !gone.has(a.id)),
     transactions: data.transactions.filter(keep),
     holdings: data.holdings.filter(keep),
+    trades: data.trades.filter(keep),
     statements: data.statements.filter(keep),
     payments: data.payments.filter(keep),
     templates: data.templates.filter(keep),
@@ -145,6 +150,16 @@ export function reduce(data: Data, action: Action): Data {
     case 'payment/delete': return { ...data, payments: data.payments.filter((p) => p.id !== action.id || p.status === 'freigabe') };
     case 'template/save': return { ...data, templates: put(data.templates, action.template) };
     case 'template/delete': return { ...data, templates: drop(data.templates, action.id) };
+    case 'trade/save': return { ...data, trades: put(data.trades, action.trade) };
+    case 'trade/add': {
+      const known = new Set(data.trades.map((t) => t.id));
+      return { ...data, trades: [...data.trades, ...action.trades.filter((t) => !known.has(t.id))] };
+    }
+    case 'trade/delete': return { ...data, trades: drop(data.trades, action.id) };
+    case 'quote/save': {
+      const fresh = new Set(action.quotes.map((q) => `${q.key}|${q.date}`));
+      return { ...data, quotes: [...data.quotes.filter((q) => !fresh.has(`${q.key}|${q.date}`)), ...action.quotes] };
+    }
     case 'statement/add': return { ...data, statements: put(data.statements, action.statement) };
     case 'statement/delete': return { ...data, statements: drop(data.statements, action.id) };
     case 'settings': return { ...data, settings: action.settings };

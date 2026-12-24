@@ -35,7 +35,7 @@ const isDay = (s: string): boolean => {
   return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
 };
 
-function parseDay(text: string): string | undefined {
+export function parseDay(text: string): string | undefined {
   const s = text.trim();
   const iso = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(s);
   const german = /^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/.exec(s);

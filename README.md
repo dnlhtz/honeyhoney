@@ -22,7 +22,7 @@ Ohne Bankzugang: Tresor anlegen und „Mit Demodaten umsehen“ wählen.
 3. In der App unter Einstellungen die Schlüsseldatei wählen. Sie landet nur im verschlüsselten Tresor, nie im Repository.
 4. „Konto hinzufügen“, „Bank verbinden“, Bank wählen und im Browser freigeben. Am Ende steht dort eine Seite, die nicht lädt: Adresse kopieren und in der App übernehmen.
 
-Eine Zustimmung gilt je nach Bank bis zu 180 Tage, danach fragt die App erneut. Viele Banken erlauben nur etwa vier Abrufe am Tag. Depots liefert dieser Zugang nicht.
+Eine Zustimmung gilt je nach Bank bis zu 180 Tage, danach fragt die App erneut. Viele Banken erlauben nur etwa vier Abrufe am Tag. Depots liefert dieser Zugang nicht, sie werden in der App von Hand oder per CSV geführt.
 
 ## Was die App kann
 
@@ -31,10 +31,11 @@ Eine Zustimmung gilt je nach Bank bis zu 180 Tage, danach fragt die App erneut. 
 - Kategorien mit Unterkategorien, Regeln (alle/eine Bedingung, Muster, reguläre Ausdrücke), automatische Umbuchungen
 - Budgets je Monat, Quartal oder Jahr; Auswertung nach Kategorie, Monat, Saldo; regelmäßige Abbuchungen
 - Zahlungen: einzelne Überweisungen (sofort, mit Termin, in Echtzeit, soweit die Bank es anbietet), Ausgang, Vorlagen mit Platzhaltern, Übernahme aus Rechnungstext und Girocode-Text
+- Depots: Käufe, Verkäufe, Dividenden und Zinsen eintragen oder als CSV importieren (Spalten Datum, ISIN, Name, Typ, Transaktion, Preis, Anzahl, Gebühren, Steuern, Währung, Wechselkurs); Positionen mit Einstand und Kursgewinn, Wertentwicklung, zeitgewichtete Rendite und interner Zinsfuß, realisierte Gewinne, Aufteilung nach Anlageklasse, Erträge je Monat mit Fortschreibung aufs nächste Jahr, CSV-Export
 - Import: CSV, MT940, CAMT, OFX, QIF. Export: CSV, Excel, CAMT.053, MT940, OFX
 - Kontoauszüge als PDF verschlüsselt ablegen; Sicherung und Wiederherstellung
 
-Noch nicht dabei: Daueraufträge, Lastschriften und Sammelüberweisungen an echte Banken (in den Demodaten vorhanden), Depots per Abruf oder Import, automatischer Abruf von PDF-Auszügen, Auslandsüberweisungen, vorhandene Daueraufträge der Bank anzeigen, Drucken, AppleScript, Erweiterungen, HBCI-Chipkarten.
+Noch nicht dabei: Daueraufträge, Lastschriften und Sammelüberweisungen an echte Banken (in den Demodaten vorhanden), Börsenkurse per Abruf (Kurse kommen aus den eigenen Buchungen oder werden eingetragen), Vergleich mit Indizes, Watchlist, Aufteilung nach Region und Branche, automatischer Abruf von PDF-Auszügen, Auslandsüberweisungen, vorhandene Daueraufträge der Bank anzeigen, Drucken, AppleScript, Erweiterungen, HBCI-Chipkarten.
 
 ## Aufbau
 
@@ -46,6 +47,8 @@ Noch nicht dabei: Daueraufträge, Lastschriften und Sammelüberweisungen an echt
 | `src/ui` | React-Oberfläche. Spricht nur über `src/main/api.ts` mit dem Hauptprozess. |
 
 **Tresor:** AES-256-GCM, Schlüssel aus dem Passwort über scrypt. Das Passwort lässt sich nicht zurücksetzen.
+
+**Depots:** Der Einstand folgt den Durchschnittskosten, nicht der steuerlichen Reihenfolge. Beim Import gilt: Preis geteilt durch Wechselkurs ergibt Euro, Gebühren und Steuern werden als Euro gelesen.
 
 **Zahlungen:** Freigabe und TAN laufen auf der Seite der Bank. Ist das Ergebnis unbekannt, steht der Auftrag auf „unklar“ und lässt sich erst nach einer Prüfung des Status weiterbehandeln, damit nichts doppelt gesendet wird.
 
