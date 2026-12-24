@@ -1,7 +1,20 @@
 import type { Payment } from '../core/types.ts';
 import type { BankSnapshot } from '../core/store.ts';
 
+/** Eine Rückfrage an den Nutzer mitten in einem Bankvorgang. */
+export interface BankQuestion {
+  /** freigabe: Der Nutzer bestätigt, dass er den Vorgang in der App seiner Bank freigegeben hat. */
+  kind: 'pin' | 'tan' | 'wahl' | 'freigabe';
+  title: string;
+  text?: string;
+  options?: { value: string; label: string }[];
+  /** Bild für photoTAN, als data:-Adresse. */
+  image?: string;
+}
+
 export interface BankSession {
+  /** Stellt dem Nutzer eine Rückfrage und liefert seine Antwort. */
+  ask(question: BankQuestion): Promise<string>;
   /** Öffnet die Anmelde- oder Freigabeseite im Browser und liefert die Adresse, zu der sie am Ende weiterleitet. */
   authorize(url: string): Promise<URL>;
   signal: AbortSignal;

@@ -75,10 +75,13 @@ export function AccountDialog({ account, onClose }: { account: Account; onClose(
 export function AddAccountDialog({ onClose, onSettings }: { onClose(): void; onSettings(): void }) {
   const { dispatch, attempt, bank } = useStore();
   const [ready, setReady] = useState<boolean>();
+  const [direct, setDirect] = useState<boolean>();
+  const [login, setLogin] = useState(false);
   const [draft, setDraft] = useState<Account>();
   const [picking, setPicking] = useState(false);
-  useEffect(() => { void api.status().then((s) => setReady(!!s.access)); }, []);
+  useEffect(() => { void api.status().then((s) => { setReady(!!s.access); setDirect(!!s.fints); }); }, []);
   if (picking) return <PickBank onClose={onClose} />;
+  if (login) return <ConnectDirect onClose={onClose} />;
   if (draft) {
     const wrong = problem(draft);
     return (
@@ -104,8 +107,18 @@ export function AddAccountDialog({ onClose, onSettings }: { onClose(): void; onS
             setPicking(true);
           }}
         >
-          <strong>Bank verbinden</strong>
+          <strong>Bank über Enable Banking verbinden</strong>
           <span>{ready === false ? 'Dafür brauchst du zuerst einen Zugang bei Enable Banking. Hier geht es zu den Einstellungen.' : 'Die Anmeldung öffnet sich im Browser. HoneyHoney sieht deine Bankdaten zum Einloggen nicht.'}</span>
+        </button>
+        <button
+          disabled={direct === undefined || !!bank.busy}
+          onClick={() => {
+            if (!direct) return onSettings();
+            setLogin(true);
+          }}
+        >
+          <strong>Bank direkt verbinden (FinTS)</strong>
+          <span>{direct === false ? 'Dafür brauchst du zuerst eine Registrierungsnummer. Hier geht es zu den Einstellungen.' : 'Für deutsche Banken, mit Anmeldename, PIN und TAN. Umsätze, Salden und Depotbestand, noch keine Überweisungen.'}</span>
         </button>
         <button onClick={() => setDraft({ id: newId(), name: 'Bargeld', bankName: '', type: 'bar', currency: 'EUR', group: 'Eigene', inTotal: true, balance: 0, source: { kind: 'manuell' } })}>
           <strong>Konto von Hand führen</strong>
@@ -153,6 +166,39 @@ function PickBank({ onClose }: { onClose(): void }) {
           <button key={b.name} onClick={() => { onClose(); void attempt(() => api.connectBank(b, business), 'Bank verbunden'); }}><strong>{b.name}</strong></button>
         ))}
       </div>
+    </Dialog>
+  );
+}
+
+/** Nur Angaben, die die Bank selbst veröffentlicht. Alles andere trägt der Nutzer aus den Unterlagen seiner Bank ein. */
+const DIRECT: { name: string; blz: string; url: string; user: string }[] = [
+  { name: 'DKB', blz: '12030000', url: 'https://fints.dkb.de/fints', user: 'Dein Anmeldename fürs DKB-Banking' },
+  { name: 'Deutsche Bank', blz: '', url: 'https://fints.deutsche-bank.de/', user: 'Filialnummer und Kontonummer ohne Leerzeichen oder deine Deutsche Bank ID. Die Bankleitzahl ist die deiner Filiale.' },
+  { name: 'Consorsbank', blz: '', url: '', user: 'Bankleitzahl und FinTS-Adresse nennt dir die Consorsbank in ihren Hinweisen zu HBCI.' },
+];
+
+function ConnectDirect({ onClose }: { onClose(): void }) {
+  const { attempt } = useStore();
+  const [form, setForm] = useState({ bankName: '', blz: '', url: '', userId: '', pin: '', savePin: true });
+  const hint = DIRECT.find((b) => b.name === form.bankName)?.user;
+  return (
+    <Dialog title="Bank direkt verbinden" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); onClose(); void attempt(() => api.connectFints(form), 'Bank verbunden'); }}>
+        <Field label="Bank">
+          <input list="direct-banks" autoFocus value={form.bankName} onChange={(e) => {
+            const known = DIRECT.find((b) => b.name === e.target.value);
+            setForm({ ...form, bankName: e.target.value, ...(known ? { blz: known.blz, url: known.url } : {}) });
+          }} />
+        </Field>
+        <datalist id="direct-banks">{DIRECT.map((b) => <option key={b.name} value={b.name} />)}</datalist>
+        <Field label="Bankleitzahl"><input inputMode="numeric" value={form.blz} onChange={(e) => setForm({ ...form, blz: e.target.value })} /></Field>
+        <Field label="FinTS-Adresse der Bank"><input spellCheck={false} placeholder="https://" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></Field>
+        <Field label="Anmeldename" hint={hint}><input spellCheck={false} autoComplete="off" value={form.userId} onChange={(e) => setForm({ ...form, userId: e.target.value })} /></Field>
+        <Field label="PIN"><input type="password" autoComplete="off" value={form.pin} onChange={(e) => setForm({ ...form, pin: e.target.value })} /></Field>
+        <label className="check"><input type="checkbox" checked={form.savePin} onChange={(e) => setForm({ ...form, savePin: e.target.checked })} /> PIN verschlüsselt im Tresor speichern</label>
+        <p className="muted">Deine PIN geht nur an die Adresse, die hier steht. Prüfe sie, bevor du verbindest. Ohne gespeicherte PIN fragt HoneyHoney bei jedem Abruf danach.</p>
+        <footer><button className="primary" disabled={!form.blz || !form.url || !form.userId || !form.pin}>Verbinden</button></footer>
+      </form>
     </Dialog>
   );
 }

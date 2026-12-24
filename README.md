@@ -24,6 +24,12 @@ Ohne Bankzugang: Tresor anlegen und „Mit Demodaten umsehen“ wählen.
 
 Eine Zustimmung gilt je nach Bank bis zu 180 Tage, danach fragt die App erneut. Viele Banken erlauben nur etwa vier Abrufe am Tag. Depots liefert dieser Zugang nicht, sie werden in der App von Hand oder per CSV geführt.
 
+### Banken direkt verbinden (FinTS)
+
+Deutsche Banken lassen sich auch ohne Zwischendienst verbinden, mit Anmeldename, PIN und TAN. Dafür braucht die App eine Registrierungsnummer der Deutschen Kreditwirtschaft. Die Registrierung ist kostenlos, das Formular steht auf [fints.org](https://www.fints.org/de/hersteller/produktregistrierung), die Bearbeitung dauert meist 10 bis 15 Werktage. Die Nummer trägst du in den Einstellungen ein, sie liegt nur im Tresor und gehört nicht ins Repository.
+
+Danach unter „Konto hinzufügen“ die Bank direkt verbinden: Bankleitzahl, FinTS-Adresse der Bank, Anmeldename und PIN. Die App holt Salden, Umsätze, Kreditkartenumsätze und den Depotbestand. Der erste Abruf reicht ein Jahr zurück. Unterstützt sind Freigabe in der App der Bank, TAN-Eingabe und photoTAN-Bild, nicht aber chipTAN mit Flickercode. Überweisungen gehen über FinTS noch nicht. Die Verbindung nutzt die Bibliothek [lib-fints](https://github.com/robocode13/lib-fints) (LGPL-2.1-or-later) und ist bisher nur gegen eine nachgestellte Bank getestet.
+
 ## Was die App kann
 
 - Konten: verbundene Bankkonten, Depots, von Hand geführte Konten, Gruppen, Gesamtsaldo

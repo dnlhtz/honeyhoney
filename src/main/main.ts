@@ -1,10 +1,12 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, session as electronSession, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { Data, Payment } from '../core/types.ts';
 import { emptyData, reduce, type Action } from '../core/store.ts';
 import { paymentProblems } from '../core/payments.ts';
 import { EnableBanking, type EnableBankingConfig } from '../bank/enablebanking.ts';
+import { Fints, type FintsClient } from '../bank/fints.ts';
 import { BankError, type BankProvider, type BankSession, type PaymentOutcome } from '../bank/provider.ts';
 import { fetchQuotes } from '../quotes/yahoo.ts';
 import { quoteWishes } from '../core/depot.ts';
@@ -16,6 +18,9 @@ import { CALLS, type Api, type BankState } from './api.ts';
 const testDir = app.isPackaged ? undefined : process.env.HONEY_DIR;
 const testServer = app.isPackaged ? undefined : process.env.HONEY_BANK;
 const testQuotes = app.isPackaged ? undefined : process.env.HONEY_QUOTES;
+/** Ein Modul, das in Tests die Verbindung zur Bank über FinTS ersetzt. */
+const testFints = app.isPackaged ? undefined : process.env.HONEY_FINTS;
+let fakeFints: ((config: unknown) => FintsClient) | undefined;
 // Die Oberfläche ist deutsch, also auch Datumsfelder und PDF-Ansicht.
 app.commandLine.appendSwitch('lang', 'de');
 if (testDir) app.setPath('userData', testDir);
@@ -24,6 +29,9 @@ const vaultPath = (): string => join(app.getPath('userData'), 'tresor', 'tresor.
 let window: BrowserWindow | undefined;
 let vault: Vault | undefined;
 let provider: BankProvider | undefined;
+let direct: Fints | undefined;
+/** Die offene Rückfrage der Bank und wohin die Antwort geht. */
+let asked: ((value: string) => void) | undefined;
 let bank: BankState = { waiting: false, problems: [] };
 let running: AbortController | undefined;
 let quoting: Promise<{ updated: number; missing: number; problems: string[] }> | undefined;
@@ -67,6 +75,21 @@ function access(): BankProvider {
   return provider;
 }
 
+function fints(): Fints {
+  const v = opened();
+  const config = v.contents.secrets.fints;
+  if (!config?.productId) throw new Error('Trage zuerst deine FinTS-Registrierungsnummer in den Einstellungen ein.');
+  direct ??= new Fints(config, {
+    version: app.getVersion(),
+    client: fakeFints,
+    save: async (connections) => {
+      v.contents.secrets.fints = { ...config, connections };
+      await v.save();
+    },
+  });
+  return direct;
+}
+
 /** Es läuft immer nur ein Bankvorgang. Er überlebt das Sperren nicht. */
 async function withBank(busy: NonNullable<BankState['busy']>, work: (session: BankSession) => Promise<string[] | void>): Promise<void> {
   if (running) throw new Error('Es läuft schon ein Vorgang mit der Bank.');
@@ -76,6 +99,18 @@ async function withBank(busy: NonNullable<BankState['busy']>, work: (session: Ba
   try {
     const problems = await work({
       signal: controller.signal,
+      ask: (question) => new Promise<string>((resolve, reject) => {
+        const stop = () => reject(new BankError('Du hast den Vorgang beendet.'));
+        if (controller.signal.aborted) return stop();
+        controller.signal.addEventListener('abort', stop, { once: true });
+        asked = (value) => {
+          controller.signal.removeEventListener('abort', stop);
+          asked = undefined;
+          setBank({ question: undefined });
+          resolve(value);
+        };
+        setBank({ question });
+      }),
       authorize: (url) => new Promise<URL>((resolve, reject) => {
         const stop = () => reject(new BankError('Du hast das Warten auf die Bank beendet.'));
         if (controller.signal.aborted) return stop();
@@ -97,7 +132,8 @@ async function withBank(busy: NonNullable<BankState['busy']>, work: (session: Ba
   } finally {
     running = undefined;
     bankPage = undefined;
-    setBank({ busy: undefined, waiting: false });
+    asked = undefined;
+    setBank({ busy: undefined, waiting: false, question: undefined });
   }
 }
 
@@ -109,11 +145,20 @@ function openBankPage(url: string): void {
 }
 
 /** Holt neue Umsätze, ohne `only` von allen Banken. */
-async function pull(session: BankSession, only?: string): Promise<string[]> {
-  const api = access();
-  const updated = new Map(getData().accounts.map((a) => [a.id, a.updatedAt]));
-  const { snapshot, problems } = await api.fetch((id) => updated.get(id), session, only);
-  await apply({ type: 'bank', snapshot });
+async function pull(session: BankSession, only?: { provider: 'enablebanking' | 'fints'; id: string }): Promise<string[]> {
+  const { secrets } = opened().contents;
+  const sources = [
+    ...(secrets.enableBanking && (only ? only.provider === 'enablebanking' : secrets.enableBanking.links.length) ? [access()] : []),
+    ...(secrets.fints && (only ? only.provider === 'fints' : secrets.fints.connections.length) ? [fints()] : []),
+  ];
+  if (!sources.length) throw new Error('Verbinde zuerst eine Bank.');
+  const problems: string[] = [];
+  for (const source of sources) {
+    const updated = new Map(getData().accounts.map((a) => [a.id, a.updatedAt]));
+    const result = await source.fetch((id) => updated.get(id), session, only?.id);
+    await apply({ type: 'bank', snapshot: result.snapshot });
+    problems.push(...result.problems);
+  }
   return problems;
 }
 
@@ -152,6 +197,7 @@ async function openVault(v: Vault): Promise<Data> {
   // Ältere Tresore kennen neuere Felder noch nicht.
   v.contents.data = { ...emptyData(), ...v.contents.data };
   provider = undefined;
+  direct = undefined;
   bank = { waiting: false, problems: [] };
   // Eine Freigabe, die beim letzten Mal offen blieb, hat ein unbekanntes Ergebnis.
   for (const p of v.contents.data.payments) {
@@ -167,6 +213,7 @@ async function lock(): Promise<void> {
   running?.abort();
   vault = undefined;
   provider = undefined;
+  direct = undefined;
   send('locked');
   await closing.close();
 }
@@ -183,6 +230,7 @@ const handlers: Handlers = {
     return {
       vault: vault ? 'offen' : Vault.exists(vaultPath()) ? 'gesperrt' : 'fehlt',
       access: config && { applicationId: config.applicationId, redirectUrl: config.redirectUrl },
+      fints: vault?.contents.secrets.fints && { productId: vault.contents.secrets.fints.productId },
     };
   },
   create: async (password) => {
@@ -221,8 +269,22 @@ const handlers: Handlers = {
     provider = undefined;
     await v.save();
   },
+  setFints: async (productId) => {
+    const v = opened();
+    if (running) throw new Error('Warte, bis der laufende Vorgang mit der Bank fertig ist.');
+    const id = productId.trim();
+    if (!id && v.contents.secrets.fints?.connections.length) throw new Error('Trenne zuerst die Banken, die direkt verbunden sind.');
+    v.contents.secrets.fints = id ? { productId: id, connections: v.contents.secrets.fints?.connections ?? [] } : undefined;
+    direct = undefined;
+    await v.save();
+  },
+  connectFints: (login) => withBank('verbinden', async (s) => pull(s, { provider: 'fints', id: await fints().connect(login, s) })),
+  answerBank: async (value) => {
+    if (!asked) throw new Error('Gerade wartet keine Rückfrage der Bank.');
+    asked(value);
+  },
   banks: (country) => access().banks(country),
-  connectBank: (chosen, business) => withBank('verbinden', async (s) => pull(s, await access().connect(chosen, business, s))),
+  connectBank: (chosen, business) => withBank('verbinden', async (s) => pull(s, { provider: 'enablebanking', id: await access().connect(chosen, business, s) })),
   sync: () => withBank('abrufen', async (s) => {
     const problems = await pull(s);
     await checkPending();
@@ -244,9 +306,9 @@ const handlers: Handlers = {
   removeConnection: async (accountId) => {
     const account = getData().accounts.find((a) => a.id === accountId);
     if (account?.source.kind !== 'bank') throw new Error('Dieses Konto hat keine Bankverbindung.');
-    const { connectionId } = account.source;
+    const { connectionId, provider: kind } = account.source;
     await withBank('verbinden', async () => {
-      await access().disconnect(connectionId);
+      await (kind === 'fints' ? fints() : access()).disconnect(connectionId);
       for (const a of getData().accounts) {
         if (a.source.kind === 'bank' && a.source.connectionId === connectionId) await apply({ type: 'account/delete', id: a.id });
       }
@@ -261,7 +323,7 @@ const handlers: Handlers = {
     if (source.kind === 'demo') {
       return apply({ type: 'payment/save', payment: { ...payment, status: 'gesendet', message: 'Demo: Dieser Auftrag ging an keine Bank.' } });
     }
-    if (source.kind !== 'bank') return;
+    if (source.kind !== 'bank' || source.provider !== 'enablebanking') return;
     await withBank('senden', async (s) => {
       const v = opened();
       let current: Payment = payment;
@@ -357,7 +419,8 @@ function createWindow(): void {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => window?.focus());
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
+    if (testFints) fakeFints = ((await import(pathToFileURL(testFints).href)) as { client: typeof fakeFints }).client;
     electronSession.defaultSession.setPermissionRequestHandler((_, __, done) => done(false));
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { role: 'appMenu' },

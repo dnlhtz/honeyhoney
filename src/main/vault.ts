@@ -5,10 +5,11 @@ import { dirname, join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import type { Data } from '../core/types.ts';
 import type { EnableBankingConfig } from '../bank/enablebanking.ts';
+import type { FintsConfig } from '../bank/fints.ts';
 
 export interface Contents {
   data: Data;
-  secrets: { enableBanking?: EnableBankingConfig };
+  secrets: { enableBanking?: EnableBankingConfig; fints?: FintsConfig };
 }
 
 interface Header {

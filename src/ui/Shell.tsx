@@ -3,10 +3,11 @@ import type { Account, PaymentFields } from '../core/types.ts';
 import { formatIban } from '../core/format.ts';
 import { balanceOf } from '../core/reports.ts';
 import { api, useStore } from './state.tsx';
-import { Money } from './parts.tsx';
+import type { BankQuestion } from '../bank/provider.ts';
+import { Dialog, Field, Money } from './parts.tsx';
 import { AccountDialog, AddAccountDialog } from './accounts.tsx';
 import { Transactions } from './transactions.tsx';
-import { Portfolio } from './portfolio.tsx';
+import { BankDepot, Portfolio } from './portfolio.tsx';
 import { Reports } from './reports.tsx';
 import { Budgets } from './budgets.tsx';
 import { Payments } from './payments.tsx';
@@ -98,7 +99,8 @@ export function Shell() {
         {!data.accounts.length && !['einstellungen', 'kategorien', 'wertpapiere'].includes(view.page) ? (
           <Welcome onAdd={() => setAdding(true)} onSettings={() => setView({ page: 'einstellungen' })} />
         ) : view.page === 'umsaetze' ? (
-          selected?.type === 'depot' && !data.transactions.some((t) => t.accountId === selected.id)
+          selected?.type === 'depot' && selected.source.kind === 'bank' ? <BankDepot key={selected.id} account={selected} onEdit={() => setEditing(selected)} />
+          : selected?.type === 'depot' && !data.transactions.some((t) => t.accountId === selected.id)
             ? <Portfolio key={selected.id} account={selected} onEdit={() => setEditing(selected)} onAdd={() => setAdding(true)} />
             : <Transactions key={`${view.accountId}|${view.query}`} account={selected} balance={selected ? balances.get(selected.id)! : total} initialQuery={view.query} onEdit={() => setEditing(selected)} onPay={(draft) => setView({ page: 'zahlungen', draft })} />
         ) : view.page === 'zahlungen' ? <Payments key={view.draft ? 'draft' : 'list'} draft={view.draft} />
@@ -109,9 +111,32 @@ export function Shell() {
         : view.page === 'dokumente' ? <Statements />
         : <SettingsView />}
       </main>
+      {bank.question && <Question key={bank.question.title + (bank.question.text ?? '')} question={bank.question} />}
       {editing && <AccountDialog account={data.accounts.find((a) => a.id === editing.id) ?? editing} onClose={() => setEditing(undefined)} />}
       {adding && <AddAccountDialog onClose={() => setAdding(false)} onSettings={() => { setAdding(false); setView({ page: 'einstellungen' }); }} />}
     </div>
+  );
+}
+
+function Question({ question }: { question: BankQuestion }) {
+  const { attempt } = useStore();
+  const [value, setValue] = useState(question.options?.[0]?.value ?? '');
+  const typed = question.kind === 'pin' || question.kind === 'tan';
+  return (
+    <Dialog title={question.title} onClose={() => void api.cancelBank()}>
+      <form onSubmit={(e) => { e.preventDefault(); void attempt(() => api.answerBank(value)); }}>
+        {question.text && <p>{question.text}</p>}
+        {question.image && <img className="tan-image" src={question.image} alt="Bild der Bank für die TAN" />}
+        {typed && <Field label={question.kind === 'pin' ? 'PIN' : 'TAN'}><input autoFocus type={question.kind === 'pin' ? 'password' : 'text'} autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} /></Field>}
+        {question.options && (
+          <Field label="Auswahl"><select autoFocus value={value} onChange={(e) => setValue(e.target.value)}>{question.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></Field>
+        )}
+        <footer>
+          <button type="button" onClick={() => void api.cancelBank()}>Abbrechen</button>
+          <button className="primary" disabled={typed && !value.trim()}>{question.kind === 'freigabe' ? 'Ich habe freigegeben' : 'Weiter'}</button>
+        </footer>
+      </form>
+    </Dialog>
   );
 }
 
@@ -123,6 +148,7 @@ function BankStatus({ canSync }: { canSync: boolean }) {
     return (
       <div className="sync busy" role="status">
         <strong>{BUSY[bank.busy]}</strong>
+        {bank.question && <p>Die Bank wartet auf deine Antwort.</p>}
         {bank.waiting && <p>Gib den Vorgang im Browser frei. Am Ende steht dort eine Seite, die nicht lädt. Kopiere ihre Adresse aus der Adresszeile und übernimm sie hier.</p>}
         <div className="row">
           {bank.waiting && <button onClick={() => void attempt(api.finishBankPage)}>Kopierte Adresse übernehmen</button>}

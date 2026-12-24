@@ -243,6 +243,40 @@ function TradeDialog({ initial, depots, isNew, onClose }: { initial: Trade; depo
   );
 }
 
+/** Ein Depot, dessen Bestand die Bank meldet. Käufe und Verkäufe kennt HoneyHoney hier nicht. */
+export function BankDepot({ account, onEdit }: { account: Account; onEdit(): void }) {
+  const { data } = useStore();
+  const rows = data.holdings.filter((h) => h.accountId === account.id).toSorted((a, b) => b.value - a.value);
+  return (
+    <div className="view scroll">
+      <header className="head">
+        <div><h1>{account.name}</h1><button className="link" onClick={onEdit}>Konto bearbeiten</button></div>
+        <strong className="balance"><Money cents={account.balance} /></strong>
+      </header>
+      {!rows.length ? <Empty title="Kein Bestand">Die Bank hat für dieses Depot keine Wertpapiere gemeldet.</Empty> : (
+        <section>
+        <h2>Bestand</h2>
+        <table>
+          <thead><tr><th>Wertpapier</th><th className="num">Stück</th><th className="num">Einstand je Stück</th><th className="num">Kurs</th><th className="num">Wert</th></tr></thead>
+          <tbody>
+            {rows.map((h) => (
+              <tr key={h.id}>
+                <td><strong>{h.name}</strong><small>{h.isin ?? h.wkn}</small></td>
+                <td className="num">{plainDecimal(h.quantity)}</td>
+                <td className="num">{h.entryQuote === undefined ? '' : `${plainDecimal(h.entryQuote)} ${h.quoteCurrency ?? ''}`}</td>
+                <td className="num">{h.quote === undefined ? 'Kein Kurs' : `${plainDecimal(h.quote)} ${h.quoteCurrency ?? ''}`}<small>{h.quoteDate && formatDate(h.quoteDate)}</small></td>
+                <td className="num"><Money cents={h.value} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="muted">Bestand und Kurse laut {account.bankName}{account.updatedAt ? `, Stand ${new Date(account.updatedAt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}. Rendite und Dividenden zeigt HoneyHoney nur für Depots, in denen du Käufe und Verkäufe führst.</p>
+        </section>
+      )}
+    </div>
+  );
+}
+
 function QuotesDialog({ held, onClose }: { held: { key: string; name: string; isin?: string; price?: number; priceDate?: string }[]; onClose(): void }) {
   const { data, dispatch, attempt } = useStore();
   const [date, setDate] = useState(today());

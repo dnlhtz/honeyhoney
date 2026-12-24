@@ -18,7 +18,8 @@ export function paymentProblems(p: PaymentFields, data: Pick<Data, 'accounts'>, 
   const account = data.accounts.find((a) => a.id === p.accountId);
   if (!account) out.push('Wähle ein Konto aus.');
   else if (account.source.kind === 'manuell') out.push('Von einem manuell geführten Konto kann nicht gesendet werden.');
-  if (account?.source.kind === 'bank') {
+  if (account?.source.kind === 'bank' && account.source.provider === 'fints') out.push('Über die direkte Bankverbindung (FinTS) kann HoneyHoney noch nicht senden.');
+  else if (account?.source.kind === 'bank') {
     if (p.kind !== 'ueberweisung') out.push('Daueraufträge und Lastschriften gehen über diesen Bankzugang nicht. Lege sie bei deiner Bank an.');
     if (p.orders.length > 1) out.push('Über diesen Bankzugang geht nur ein Empfänger je Überweisung.');
     if (p.orders.some((o) => o.endToEndId)) out.push('Über diesen Bankzugang lässt sich keine Referenz mitgeben. Schreibe sie in den Verwendungszweck.');

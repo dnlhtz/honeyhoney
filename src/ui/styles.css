@@ -253,3 +253,5 @@ tfoot td { font-weight: 650; border: 0; }
 .toast.error { background: var(--bad); }
 .toast button { background: none; padding: 0 8px; }
 @media (max-width: 1120px) { .tx { grid-template-columns: 18px minmax(0, 1fr) 112px; } .tx > :nth-child(3) { display: none; } }
+
+.tan-image { display: block; max-width: 100%; margin: 0 auto 12px; background: #fff; padding: 8px; border-radius: 8px; }

@@ -3,7 +3,7 @@
 export type AccountType = 'giro' | 'spar' | 'kreditkarte' | 'depot' | 'darlehen' | 'bar' | 'sonstige';
 
 export type AccountSource =
-  | { kind: 'bank'; provider: 'enablebanking'; connectionId: string }
+  | { kind: 'bank'; provider: 'enablebanking' | 'fints'; connectionId: string }
   | { kind: 'manuell' }
   | { kind: 'demo' };
 

@@ -16,6 +16,7 @@ const make = (over: { applicationId?: string; privateKey?: string } = {}) => new
 const session = (query?: Record<string, string>) => ({
   signal: new AbortController().signal,
   authorize: async (url: string) => { opened.push(url); return new URL(bank.approve(url, query)); },
+  ask: async () => '',
 });
 const never = () => undefined;
 const testbank = { name: 'Testbank', country: 'DE' };

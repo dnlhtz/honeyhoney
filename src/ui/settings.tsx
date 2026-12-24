@@ -7,9 +7,13 @@ export function SettingsView() {
   const [access, setAccess] = useState({ applicationId: '', privateKey: '', redirectUrl: 'https://localhost/honeyhoney' });
   const [savedId, setSavedId] = useState<string>();
   const [checking, setChecking] = useState(false);
+  const [productId, setProductId] = useState('');
+  const [savedProduct, setSavedProduct] = useState('');
   const [passwords, setPasswords] = useState({ current: '', next: '', repeat: '' });
   useEffect(() => {
     void api.status().then((status) => {
+      setProductId(status.fints?.productId ?? '');
+      setSavedProduct(status.fints?.productId ?? '');
       if (!status.access) return;
       setAccess({ ...status.access, privateKey: '' });
       setSavedId(status.access.applicationId);
@@ -39,6 +43,15 @@ export function SettingsView() {
         </Field>
         <Field label="Anwendungs-ID"><input value={access.applicationId} spellCheck={false} autoComplete="off" onChange={(e) => setAccess({ ...access, applicationId: e.target.value })} /></Field>
         <button className="primary" disabled={!access.applicationId || (!access.privateKey && savedId !== access.applicationId) || checking}>{checking ? 'Wird geprüft …' : 'Prüfen und speichern'}</button>
+      </form>
+      <form onSubmit={(e) => {
+        e.preventDefault();
+        void attempt(() => api.setFints(productId), 'Registrierungsnummer gespeichert').then((ok) => ok && setSavedProduct(productId.trim()));
+      }}>
+        <h2>Banken direkt verbinden (FinTS)</h2>
+        <p className="muted">Viele deutsche Banken lassen sich ohne Zwischendienst verbinden, mit Anmeldename, PIN und TAN. Dafür verlangt die Deutsche Kreditwirtschaft eine kostenlose Registrierung der App. Das Formular findest du auf fints.org unter „Produktregistrierung“. Die Nummer bleibt verschlüsselt im Tresor.</p>
+        <Field label="Registrierungsnummer"><input value={productId} spellCheck={false} autoComplete="off" onChange={(e) => setProductId(e.target.value)} /></Field>
+        <button disabled={productId.trim() === savedProduct}>Speichern</button>
       </form>
       <section>
         <h2>Verhalten</h2>

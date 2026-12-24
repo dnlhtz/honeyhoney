@@ -1,16 +1,21 @@
 import type { Data } from '../core/types.ts';
 import type { Action } from '../core/store.ts';
-import type { Bank } from '../bank/provider.ts';
+import type { Bank, BankQuestion } from '../bank/provider.ts';
+import type { FintsLogin } from '../bank/fints.ts';
 
 export interface Status {
   vault: 'fehlt' | 'gesperrt' | 'offen';
   access?: { applicationId: string; redirectUrl: string };
+  /** Die Registrierungsnummer für den direkten Bankzugang. */
+  fints?: { productId: string };
 }
 
 export interface BankState {
   busy?: 'verbinden' | 'abrufen' | 'senden';
   /** Die Bankseite ist im Browser offen und wartet auf den Nutzer. */
   waiting: boolean;
+  /** Die Bank braucht eine Antwort vom Nutzer. */
+  question?: BankQuestion;
   problems: string[];
 }
 
@@ -24,6 +29,9 @@ export interface Api {
   dispatch(action: Action): Promise<void>;
   /** Ohne `privateKey` bleibt der gespeicherte Schlüssel. */
   setAccess(config: { applicationId: string; privateKey?: string; redirectUrl: string }): Promise<void>;
+  setFints(productId: string): Promise<void>;
+  connectFints(login: FintsLogin): Promise<void>;
+  answerBank(value: string): Promise<void>;
   banks(country: string): Promise<Bank[]>;
   connectBank(bank: Pick<Bank, 'name' | 'country'>, business: boolean): Promise<void>;
   /** Übernimmt die Adresse, die nach der Freigabe im Browser steht, aus der Zwischenablage. */
@@ -48,6 +56,6 @@ export interface Api {
 }
 
 export const CALLS = [
-  'status', 'create', 'unlock', 'lock', 'changePassword', 'dispatch', 'setAccess', 'banks', 'connectBank', 'finishBankPage', 'sync', 'cancelBank', 'reopenBankPage',
+  'status', 'create', 'unlock', 'lock', 'changePassword', 'dispatch', 'setAccess', 'setFints', 'connectFints', 'answerBank', 'banks', 'connectBank', 'finishBankPage', 'sync', 'cancelBank', 'reopenBankPage',
   'removeConnection', 'send', 'checkPayment', 'updateQuotes', 'saveFile', 'addStatement', 'readStatement', 'deleteStatement', 'backup', 'restore',
 ] as const satisfies (keyof Api)[];
