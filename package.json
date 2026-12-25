@@ -18,7 +18,8 @@
     "appId": "de.honeyhoney.app",
     "files": [
       "dist/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/@napi-rs/**"
     ],
     "directories": {
       "output": "release"
