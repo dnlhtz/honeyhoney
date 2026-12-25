@@ -198,6 +198,17 @@ export interface Statement {
   size: number;
 }
 
+/** Ein Beleg an einem Umsatz. Die Datei liegt im Belegordner unter „_zugeordnet“. */
+export interface Receipt {
+  id: string;
+  txId: string;
+  /** Name der Datei unter „_zugeordnet“. */
+  file: string;
+  addedAt: string;
+  /** Wer zugeordnet hat. */
+  by: 'hand' | 'ki' | 'assistent';
+}
+
 /** Basiszinssatz nach § 247 BGB in Prozent, gültig ab einem Tag. */
 export interface BaseRate {
   from: string;
@@ -235,6 +246,10 @@ export interface Settings {
   fetchQuotes?: boolean;
   /** Assistenten dürfen über MCP lesen und sortieren. */
   mcp?: boolean;
+  /** Der Ordner auf diesem Rechner, in dem Belege liegen. Neue direkt darin, zugeordnete im Unterordner „_zugeordnet“. */
+  receiptFolder?: string;
+  /** Wer Belege liest. Der Schlüssel liegt bei den Geheimnissen, nicht hier. */
+  ai?: { kind: 'anthropic' | 'lokal'; model: string; url?: string };
 }
 
 export interface Data {
@@ -256,6 +271,7 @@ export interface Data {
   /** Entscheidungen des Nutzers, ob eine regelmäßige Abbuchung ein Abo ist, je Kennung aus der Erkennung. */
   subscriptionMarks: Record<string, 'abo' | 'kein'>;
   loans: Loan[];
+  receipts: Receipt[];
   /** Vom Nutzer nachgetragene Basiszinssätze. Sie ergänzen die mitgelieferte Liste. */
   baseRates: BaseRate[];
   settings: Settings;

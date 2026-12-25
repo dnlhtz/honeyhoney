@@ -3,7 +3,8 @@
  * Braucht Playwright (npm i -g playwright) und unter Linux einen Bildschirm (xvfb-run).
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,10 +21,30 @@ if (shots) mkdirSync(shots, { recursive: true });
 const server = await startFakeBank();
 const quotes = await startFakeQuotes();
 const errors = [];
+// Der Belegordner und eine nachgestellte KI: Sie „liest“ aus jedem PDF die Rechnung über das Musikabo, aus Bildern einen Betrag, den es nicht gibt.
+const receipts = join(dir, 'Belege');
+mkdirSync(receipts);
+const now = new Date();
+const paid = new Date(now.getFullYear(), now.getMonth() - (now.getDate() >= 14 ? 0 : 1), 12);
+const invoiceDate = `${paid.getFullYear()}-${String(paid.getMonth() + 1).padStart(2, '0')}-12`;
+const aiCalls = [];
+const ai = createServer((req, res) => {
+  const chunks = [];
+  req.on('data', (c) => chunks.push(c));
+  req.on('end', () => {
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    aiCalls.push(body);
+    const pdf = body.messages[0].content[0].type === 'document';
+    const text = JSON.stringify(pdf ? { betrag: 10.99, waehrung: 'EUR', datum: invoiceDate, aussteller: 'Klangwolke Musik GmbH', nummer: 'KW-2291' } : { betrag: 1.23, waehrung: 'EUR', datum: invoiceDate, aussteller: 'Kiosk', nummer: null });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }));
+  });
+});
+await new Promise((r) => ai.listen(0, '127.0.0.1', r));
 const mcpPort = 47700 + (process.pid % 200);
 
 async function launch(name) {
-  const app = await _electron.launch({ executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env: { ...process.env, HONEY_DIR: join(dir, name), HONEY_BANK: server.url, HONEY_QUOTES: quotes.url, HONEY_FINTS: join(import.meta.dirname, 'fake-fints.mjs'), HONEY_MCP_PORT: String(mcpPort) } });
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env: { ...process.env, HONEY_DIR: join(dir, name), HONEY_BANK: server.url, HONEY_QUOTES: quotes.url, HONEY_FINTS: join(import.meta.dirname, 'fake-fints.mjs'), HONEY_MCP_PORT: String(mcpPort), HONEY_RECEIPTS: receipts, HONEY_AI: `http://127.0.0.1:${ai.address().port}` } });
   const page = await app.firstWindow();
   page.setDefaultTimeout(8000);
   page.on('pageerror', (e) => errors.push(e.message));
@@ -169,6 +190,65 @@ try {
     await page.getByRole('listitem', { name: 'Darlehen an Alex Nordlicht' }).getByText(/5 Prozentpunkte über dem Basiszinssatz, zurzeit/).waitFor();
     await page.getByRole('region', { name: 'Basiszinssatz' }).getByText(/Deutschen Bundesbank/).waitFor();
     await shot(page, '06f-verliehen-basiszins');
+  });
+  await step('Belege: Ordner, KI ordnet zu, von Hand, Drag and Drop', async () => {
+    await side.getByRole('button', { name: 'Belege' }).click();
+    await page.getByRole('heading', { name: 'Noch kein Belegordner' }).waitFor();
+    writeFileSync(join(receipts, 'Rechnung Musik.pdf'), '%PDF-1.4 test');
+    writeFileSync(join(receipts, 'Kassenbon.png'), 'bild');
+    await page.getByRole('button', { name: 'Belegordner wählen' }).click();
+    const fresh = page.getByRole('region', { name: 'Neue Belege' });
+    await fresh.getByText('Rechnung Musik.pdf').waitFor();
+    await shot(page, '07a-belege-neu');
+    // Ohne Einrichtung führt der Knopf zur Einrichtung.
+    await fresh.getByRole('button', { name: 'Mit KI zuordnen' }).click();
+    await page.getByLabel('Schlüssel für die Claude-API').fill('sk-test-schluessel');
+    await shot(page, '07b-ki-einrichten');
+    await page.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await fresh.getByRole('button', { name: 'Mit KI zuordnen' }).click();
+    await page.getByText('Die KI hat einen Beleg zugeordnet.').waitFor();
+    await fresh.getByText(/Rechnung Musik\.pdf hängt jetzt an/).waitFor();
+    await fresh.getByText(/Gelesen: Kiosk, 1,23\s€.*Kein Umsatz mit diesem Betrag/).waitFor();
+    assert.equal(aiCalls.length, 2);
+    assert.equal(aiCalls[0].model, 'claude-opus-5-6');
+    const done = page.getByRole('region', { name: 'Zugeordnete Belege' });
+    await done.getByRole('row', { name: /Klangwolke Musik Rechnung Musik\.pdf.*von der KI zugeordnet.*10,99/ }).waitFor();
+    assert.deepEqual(readdirSync(receipts).sort(), ['Kassenbon.png', '_zugeordnet']);
+    assert.equal(readdirSync(join(receipts, '_zugeordnet')).length, 1);
+    await shot(page, '07c-belege-ki');
+    // Den Rest von Hand.
+    await fresh.getByRole('button', { name: 'Zuordnen', exact: true }).click();
+    await page.getByLabel('Umsätze durchsuchen').fill('Filmkiste');
+    await page.getByRole('listbox', { name: 'Umsätze' }).getByRole('option').first().click();
+    await page.getByRole('button', { name: 'Beleg anhängen' }).click();
+    await done.getByRole('row', { name: /Kassenbon\.png.*von Hand zugeordnet/ }).waitFor();
+    await fresh.getByText('Im Ordner liegt nichts Neues.').waitFor();
+    // Lösen legt die Datei zurück.
+    const row = done.getByRole('row', { name: /Kassenbon\.png/ });
+    await row.getByRole('button', { name: 'Lösen' }).click();
+    await row.getByRole('button', { name: 'Zuordnung lösen' }).click();
+    await fresh.getByText(/Filmkiste.*Kassenbon\.png/).waitFor();
+    // In der Umsatzliste: Klammer am Umsatz, Beleg im Detail, eine Datei auf einen Umsatz ziehen.
+    await side.getByRole('button', { name: 'Alle Konten' }).click();
+    await page.getByRole('searchbox').fill('Klangwolke');
+    const first = page.locator('.tx').first();
+    await first.getByText('Ein Beleg').waitFor();
+    await first.click();
+    await page.getByRole('list', { name: 'Belege zu diesem Umsatz' }).getByText(/Rechnung Musik\.pdf/).waitFor();
+    const second = page.locator('.tx').nth(1);
+    const transfer = await page.evaluateHandle(() => { const dt = new DataTransfer(); dt.items.add(new File(['quittung'], 'Quittung Februar.pdf', { type: 'application/pdf' })); return dt; });
+    await second.dispatchEvent('dragover', { dataTransfer: transfer });
+    await shot(page, '07d-beleg-ziehen');
+    await second.dispatchEvent('drop', { dataTransfer: transfer });
+    await second.getByText('Ein Beleg').waitFor();
+    assert.ok(readdirSync(join(receipts, '_zugeordnet')).some((f) => f.endsWith('Klangwolke Musik Quittung Februar.pdf')));
+    await second.click();
+    await page.getByLabel('Beleg hinzufügen').setInputFiles({ name: 'Nachtrag.txt', mimeType: 'text/plain', buffer: Buffer.from('Nachtrag') });
+    await second.getByText('2 Belege').waitFor();
+    await shot(page, '07e-umsatz-mit-belegen');
+    assert.ok(existsSync(join(receipts, '_zugeordnet')));
+    await page.getByRole('searchbox').fill('');
   });
   await step('Demo-Überweisung geht an keine Bank', async () => {
     await side.getByRole('button', { name: 'Zahlungen' }).click();

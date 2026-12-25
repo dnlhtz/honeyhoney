@@ -10,6 +10,7 @@ import { api, newId, useStore } from './state.tsx';
 import { AmountInput, CategoryName, CategorySelect, ConfirmButton, Dialog, Empty, Field, Money } from './parts.tsx';
 import { RuleDialog } from './categories.tsx';
 import { Icon } from './icons.tsx';
+import { sourceOf } from './receipts.tsx';
 
 type Range = 'alles' | PeriodKind;
 
@@ -241,17 +242,31 @@ function List({ rows, selection, onPick, accounts }: { rows: Tx[]; selection: Se
       void attempt(() => dispatch({ type: 'tx/edit', ids: [...selection], changes: { done: !rows[current]!.done } }));
     }
   };
+  const [over, setOver] = useState<string>();
+  const receipts = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const r of data.receipts) count.set(r.txId, (count.get(r.txId) ?? 0) + 1);
+    return count;
+  }, [data.receipts]);
+  const attach = (tx: Tx, files: File[]) => void attempt(async () => {
+    for (const file of files) await api.attachReceipt(tx.id, await sourceOf(file));
+  }, files.length === 1 ? `Beleg an ${tx.name || 'den Umsatz'} gehängt` : `${files.length} Belege an ${tx.name || 'den Umsatz'} gehängt`);
   const visible = items.out.filter((i) => i.y > view.top - 200 && i.y < view.top + view.height + 200);
   return (
     <div className="list" ref={box} tabIndex={0} role="listbox" aria-multiselectable aria-label="Umsätze" onKeyDown={onKey} onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
       <div style={{ height: items.height }}>
         {visible.map(({ y, day, tx }) => (tx ? (
-          <div key={tx.id} role="option" aria-selected={selection.has(tx.id)} className="tx" style={{ top: y }} onClick={(e) => onPick(tx, e)}>
+          <div
+            key={tx.id} role="option" aria-selected={selection.has(tx.id)} className={`tx${over === tx.id ? ' drop' : ''}`} style={{ top: y }} onClick={(e) => onPick(tx, e)}
+            onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(tx.id); } }}
+            onDragLeave={() => setOver((id) => (id === tx.id ? undefined : id))}
+            onDrop={(e) => { e.preventDefault(); setOver(undefined); attach(tx, [...e.dataTransfer.files]); }}
+          >
             <button
               tabIndex={-1} className={`tick${tx.done ? ' on' : ''}`} aria-label={tx.done ? 'Als offen markieren' : 'Als erledigt markieren'}
               onClick={(e) => { e.stopPropagation(); void attempt(() => dispatch({ type: 'tx/edit', ids: [tx.id], changes: { done: !tx.done } })); }}
             />
-            <div className="who"><strong>{tx.name || tx.bookingText || 'Ohne Namen'}</strong><small>{tx.note ? `${tx.note}, ` : ''}{tx.purpose}</small></div>
+            <div className="who"><strong>{tx.name || tx.bookingText || 'Ohne Namen'}{receipts.has(tx.id) && <span className="clip" title={`${receipts.get(tx.id)} ${receipts.get(tx.id) === 1 ? 'Beleg' : 'Belege'}`}><Icon name="attach_file" /><span className="sr">{receipts.get(tx.id) === 1 ? 'Ein Beleg' : `${receipts.get(tx.id)} Belege`}</span></span>}</strong><small>{tx.note ? `${tx.note}, ` : ''}{tx.purpose}</small></div>
             {tx.splits?.length ? <span className="muted">Aufgeteilt in {tx.splits.length}</span> : <CategoryName id={tx.categoryId} categories={categories} />}
             <div className="sum"><Money cents={tx.amount} currency={tx.currency} tone />{names && <small>{names.get(tx.accountId)}</small>}</div>
           </div>
@@ -269,6 +284,7 @@ function Inspector({ tx, onPay, onEdit, onClose }: { tx: Tx; onPay(draft: Paymen
   const [rule, setRule] = useState<Rule>();
   const [splitting, setSplitting] = useState(false);
   const account = data.accounts.find((a) => a.id === tx.accountId)!;
+  const mine = data.receipts.filter((r) => r.txId === tx.id);
   const categories = new Map(data.categories.map((c) => [c.id, c]));
   const details = ([
     ['Konto', account.name], ['Buchung', formatDate(tx.date)], ['Wertstellung', tx.valueDate !== tx.date && formatDate(tx.valueDate)],
@@ -299,6 +315,24 @@ function Inspector({ tx, onPay, onEdit, onClose }: { tx: Tx; onPay(draft: Paymen
       <Field label="Notiz">
         <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note !== (tx.note ?? '')) void attempt(() => dispatch({ type: 'tx/edit', ids: [tx.id], changes: { note: note || undefined } })); }} />
       </Field>
+      <div className="field">
+        <span className="label">Belege</span>
+        {mine.length > 0 && (
+          <ul className="plain attached" aria-label="Belege zu diesem Umsatz">
+            {mine.map((r) => (
+              <li key={r.id}>
+                <button className="link" onClick={() => void attempt(() => api.openReceipt(r.id))}><Icon name="attach_file" />{r.file}</button>
+                <ConfirmButton confirm="Lösen" onConfirm={() => void attempt(() => api.removeReceipt(r.id), 'Der Beleg liegt wieder bei den neuen')}><Icon name="undo" /><span className="sr">Zuordnung lösen</span></ConfirmButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <label className="button">
+          <Icon name="add" />Beleg hinzufügen
+          <input type="file" className="sr" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.heic,.tif,.tiff,.txt,.eml,.xml" aria-label="Beleg hinzufügen" onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ''; void attempt(async () => { for (const f of files) await api.attachReceipt(tx.id, await sourceOf(f)); }, 'Beleg angehängt'); }} />
+        </label>
+        <small>Oder zieh eine Datei auf den Umsatz in der Liste.</small>
+      </div>
       <dl>{details.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       <div className="row">
         {tx.iban && <button onClick={() => onPay(paymentFromTx(tx))}>{tx.amount > 0 ? 'Zurücküberweisen' : 'Erneut überweisen'}</button>}

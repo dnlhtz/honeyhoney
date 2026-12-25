@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, session as electronSession, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,7 +15,10 @@ import { quoteWishes } from '../core/depot.ts';
 import { today } from '../core/dates.ts';
 import { MCP_PORT, startMcp } from '../mcp/http.ts';
 import { Vault } from './vault.ts';
-import { CALLS, type Api, type BankState, type McpInfo } from './api.ts';
+import { CALLS, type Api, type BankState, type MatchResult, type McpInfo, type ReceiptSource } from './api.ts';
+import { readReceipt } from './ai.ts';
+import { matchReceipt } from '../core/receipts.ts';
+import { addBytes, addFromPath, assignedPath, inbox, moveFromInbox, readInbox, release } from './receipts.ts';
 
 // Tests bekommen ein eigenes Verzeichnis und einen Ersatzserver. In der fertigen App ist beides abgeschaltet.
 const testDir = app.isPackaged ? undefined : process.env.HONEY_DIR;
@@ -23,6 +26,10 @@ const testServer = app.isPackaged ? undefined : process.env.HONEY_BANK;
 const testQuotes = app.isPackaged ? undefined : process.env.HONEY_QUOTES;
 /** Ein Modul, das in Tests die Verbindung zur Bank über FinTS ersetzt. */
 const testFints = app.isPackaged ? undefined : process.env.HONEY_FINTS;
+/** Ersetzt in Tests den Dialog, mit dem der Belegordner gewählt wird. */
+/** Ersetzt in Tests die Adresse von Claude. */
+const testAi = testDir ? process.env.HONEY_AI : undefined;
+const testReceipts = testDir ? process.env.HONEY_RECEIPTS : undefined;
 let fakeFints: ((config: unknown) => FintsClient) | undefined;
 // Die Oberfläche ist deutsch, also auch Datumsfelder und PDF-Ansicht.
 app.commandLine.appendSwitch('lang', 'de');
@@ -52,6 +59,24 @@ function opened(): Vault {
 
 const getData = (): Data => opened().contents.data;
 
+function receiptFolder(): string {
+  const folder = getData().settings.receiptFolder;
+  if (!folder) throw new Error('Es ist noch kein Belegordner gewählt. Wähle ihn in HoneyHoney unter „Belege“.');
+  return folder;
+}
+
+/** Legt die Datei unter „_zugeordnet“ ab und merkt sie am Umsatz. */
+async function attachReceipt(txId: string, source: ReceiptSource, by: 'hand' | 'ki' | 'assistent'): Promise<string> {
+  const tx = getData().transactions.find((t) => t.id === txId);
+  if (!tx) throw new Error('Diesen Umsatz gibt es nicht.');
+  const folder = receiptFolder();
+  const file = 'inbox' in source ? await moveFromInbox(folder, source.inbox, tx)
+    : 'path' in source ? await addFromPath(folder, source.path, tx)
+    : await addBytes(folder, source.name, source.bytes, tx);
+  await apply({ type: 'receipt/add', receipt: { id: randomUUID(), txId, file, addedAt: new Date().toISOString(), by } });
+  return file;
+}
+
 const mcpPort = testDir && process.env.HONEY_MCP_PORT ? Number(process.env.HONEY_MCP_PORT) : MCP_PORT;
 let mcpServer: Server | undefined;
 let mcpProblem: string | undefined;
@@ -74,7 +99,10 @@ async function syncMcp(): Promise<void> {
   }
   try {
     // Zahlungen, Bankzugänge und Einstellungen erreicht ein Assistent nicht: Der Server kennt nur seine eigenen Werkzeuge.
-    mcpServer = await startMcp({ data: getData, dispatch: (action) => apply(action), version: app.getVersion() }, () => vault?.contents.secrets.mcpToken, mcpPort);
+    mcpServer = await startMcp({
+      data: getData, dispatch: (action) => apply(action), version: app.getVersion(),
+      receipts: { inbox: async () => inbox(receiptFolder()), read: async (name) => readInbox(receiptFolder(), name), attach: (name, txId) => attachReceipt(txId, { inbox: name }, 'assistent') },
+    }, () => vault?.contents.secrets.mcpToken, mcpPort);
     mcpProblem = undefined;
   } catch (e) {
     mcpProblem = (e as Error).message;
@@ -265,6 +293,7 @@ const handlers: Handlers = {
       vault: vault ? 'offen' : Vault.exists(vaultPath()) ? 'gesperrt' : 'fehlt',
       access: config && { applicationId: config.applicationId, redirectUrl: config.redirectUrl },
       fints: vault?.contents.secrets.fints && { productId: vault.contents.secrets.fints.productId },
+      aiKey: !!vault?.contents.secrets.aiKey,
     };
   },
   create: async (password) => {
@@ -422,6 +451,51 @@ const handlers: Handlers = {
   deleteStatement: async (id) => {
     await apply({ type: 'statement/delete', id });
     await opened().deleteFile(id);
+  },
+  chooseReceiptFolder: async () => {
+    const v = opened();
+    const folder = testReceipts ?? (await dialog.showOpenDialog(window!, { title: 'Belegordner wählen', properties: ['openDirectory', 'createDirectory'] })).filePaths[0];
+    if (!folder) return false;
+    await apply({ type: 'settings', settings: { ...v.contents.data.settings, receiptFolder: folder } });
+    return true;
+  },
+  receiptInbox: async () => (getData().settings.receiptFolder ? inbox(receiptFolder()) : []),
+  attachReceipt: async (txId, source) => { await attachReceipt(txId, source, 'hand'); },
+  removeReceipt: async (id) => {
+    const receipt = getData().receipts.find((r) => r.id === id);
+    if (!receipt) return;
+    await release(receiptFolder(), receipt.file);
+    await apply({ type: 'receipt/remove', id });
+  },
+  setAi: async ({ kind, model, url, key }) => {
+    const v = opened();
+    const address = kind === 'lokal' ? url?.trim() : undefined;
+    if (address && !/^https?:\/\/[^\s]+$/.test(address)) throw new Error('Die Adresse des lokalen Modells beginnt mit http:// oder https://.');
+    if (!model.trim()) throw new Error('Der Name des Modells fehlt.');
+    if (key !== undefined) v.contents.secrets.aiKey = key.trim() || undefined;
+    await apply({ type: 'settings', settings: { ...v.contents.data.settings, ai: { kind, model: model.trim(), url: address || undefined } } });
+  },
+  matchReceipt: async (name): Promise<MatchResult> => {
+    const v = opened();
+    const ai = v.contents.data.settings.ai;
+    if (!ai) throw new Error('Stelle zuerst unter „Belege“ ein, welche KI die Belege lesen soll.');
+    const folder = receiptFolder();
+    const { type, bytes } = await readInbox(folder, name);
+    const facts = await readReceipt({ ...ai, key: v.contents.secrets.aiKey }, { name, type, bytes }, ai.kind === 'anthropic' ? testAi : undefined);
+    if (vault !== v) throw new Error('Der Tresor wurde gesperrt, bevor die Antwort da war.');
+    const match = matchReceipt(facts, getData().transactions, getData().receipts);
+    if (match.tx) await attachReceipt(match.tx.id, { inbox: name }, 'ki');
+    return { file: name, facts, txId: match.tx?.id, why: match.why };
+  },
+  openReceipt: async (id) => {
+    const receipt = getData().receipts.find((r) => r.id === id);
+    if (!receipt) throw new Error('Diesen Beleg gibt es nicht mehr.');
+    const problem = testDir ? '' : await shell.openPath(assignedPath(receiptFolder(), receipt.file));
+    if (problem) throw new Error('Die Datei ließ sich nicht öffnen. Liegt sie noch im Belegordner unter „_zugeordnet“?');
+  },
+  openReceiptFolder: async () => {
+    const problem = testDir ? '' : await shell.openPath(receiptFolder());
+    if (problem) throw new Error('Der Belegordner ließ sich nicht öffnen.');
   },
   backup: async () => {
     const v = opened();

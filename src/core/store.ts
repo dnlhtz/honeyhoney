@@ -1,11 +1,11 @@
-import type { Account, Budget, Category, Data, Holding, Loan, Payment, Quote, Rule, SecuritySymbol, Settings, Split, Statement, Template, Trade, Tx } from './types.ts';
+import type { Account, Budget, Category, Data, Holding, Loan, Payment, Quote, Receipt, Rule, SecuritySymbol, Settings, Split, Statement, Template, Trade, Tx } from './types.ts';
 import { categorize, defaultCategories, withDescendants } from './categories.ts';
 import { loanProblems } from './loans.ts';
 
 export function emptyData(): Data {
   return {
     version: 1, accounts: [], transactions: [], categories: defaultCategories(), rules: [], budgets: [], payments: [],
-    templates: [], holdings: [], trades: [], quotes: [], symbols: [], statements: [], subscriptionMarks: {}, loans: [], baseRates: [], settings: { autoLockMinutes: 10, syncOnOpen: false },
+    templates: [], holdings: [], trades: [], quotes: [], symbols: [], statements: [], subscriptionMarks: {}, loans: [], receipts: [], baseRates: [], settings: { autoLockMinutes: 10, syncOnOpen: false },
   };
 }
 
@@ -35,6 +35,8 @@ export type Action =
   | { type: 'budget/save'; budget: Budget }
   | { type: 'loan/save'; loan: Loan }
   | { type: 'loan/delete'; id: string }
+  | { type: 'receipt/add'; receipt: Receipt }
+  | { type: 'receipt/remove'; id: string }
   /** Ohne `rate` wird der nachgetragene Wert entfernt. */
   | { type: 'baserate/save'; from: string; rate?: number }
   /** Ohne `mark` gilt wieder die Erkennung. */
@@ -165,6 +167,12 @@ export function reduce(data: Data, action: Action): Data {
       if (bad) return data;
       return { ...data, loans: put(data.loans, action.loan) };
     }
+    case 'receipt/add': {
+      const { receipt } = action;
+      if (!receipt.file || !data.transactions.some((t) => t.id === receipt.txId) || data.receipts.some((r) => r.id === receipt.id || r.file === receipt.file)) return data;
+      return { ...data, receipts: [...data.receipts, receipt] };
+    }
+    case 'receipt/remove': return { ...data, receipts: data.receipts.filter((r) => r.id !== action.id) };
     case 'baserate/save': {
       const rest = data.baseRates.filter((r) => r.from !== action.from);
       const valid = /^\d{4}-(01|07)-01$/.test(action.from) && action.rate !== undefined && action.rate >= -10 && action.rate <= 50;

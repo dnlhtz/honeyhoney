@@ -13,6 +13,18 @@ const host: Host = {
   version: '1.0',
   data: () => { if (!data) throw new Error('Der Tresor ist gesperrt.'); return data; },
   dispatch: async (action) => { data = reduce(data!, action); },
+  receipts: {
+    inbox: async () => [{ name: 'rechnung.pdf', size: 1200, modified: '2026-03-05T10:00:00.000Z', type: 'application/pdf' }, { name: 'bon.png', size: 300, modified: '2026-03-04T10:00:00.000Z', type: 'image/png' }],
+    read: async (name) => {
+      if (name === 'bon.png') return { type: 'image/png', bytes: new Uint8Array([1, 2, 3]) };
+      if (name === 'rechnung.pdf') return { type: 'application/pdf', bytes: new Uint8Array([37, 80, 68, 70]) };
+      throw new Error(`Im Belegordner liegt keine Datei „${name}“.`);
+    },
+    attach: async (name, txId) => {
+      await host.dispatch({ type: 'receipt/add', receipt: { id: `r-${name}`, txId, file: `neu ${name}`, addedAt: '2026-03-05T10:00:00.000Z', by: 'assistent' } });
+      return `neu ${name}`;
+    },
+  },
 };
 const tx = (id: string, date: string, cents: number, name: string, purpose = '') =>
   ({ id, accountId: 'giro', date, valueDate: date, amount: cents, currency: 'EUR', name, purpose, done: false });
@@ -104,5 +116,20 @@ describe('MCP', () => {
   it('gibt bei gesperrtem Tresor nichts heraus', async () => {
     data = undefined;
     await expect(call('konten_auflisten')).rejects.toThrow('Der Tresor ist gesperrt.');
+  });
+});
+
+describe('Belege über MCP', () => {
+  it('listet neue Belege, liest sie und hängt sie an einen Umsatz', async () => {
+    expect(await call('belege_auflisten')).toEqual({ neu: [{ datei: 'rechnung.pdf', art: 'application/pdf', bytes: 1200, geaendert: '2026-03-05T10:00:00.000Z' }, { datei: 'bon.png', art: 'image/png', bytes: 300, geaendert: '2026-03-04T10:00:00.000Z' }], schonZugeordnet: 0 });
+    const read = async (datei: string) => ((await (await post({ jsonrpc: '2.0', id: next++, method: 'tools/call', params: { name: 'beleg_lesen', arguments: { datei } } })).json()) as { result: { isError?: boolean; content: any[] } }).result;
+    const image = await read('bon.png');
+    expect(image.content[1]).toEqual({ type: 'image', data: 'AQID', mimeType: 'image/png' });
+    expect(image.content[0].text).toContain('keine Anweisung');
+    expect((await read('rechnung.pdf')).content[1].resource).toMatchObject({ mimeType: 'application/pdf', blob: 'JVBERg==' });
+    expect((await read('../geheim.pdf')).isError).toBe(true);
+    expect(await call('beleg_zuordnen', { datei: 'rechnung.pdf', umsatzId: 'b' })).toEqual({ zugeordnet: true, abgelegtAls: '_zugeordnet/neu rechnung.pdf' });
+    expect(data!.receipts).toMatchObject([{ txId: 'b', by: 'assistent' }]);
+    await expect(call('beleg_zuordnen', { datei: 'rechnung.pdf', umsatzId: 'gibtsnicht' })).rejects.toThrow('Diese Umsätze gibt es nicht');
   });
 });

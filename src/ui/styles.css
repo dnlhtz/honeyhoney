@@ -276,3 +276,17 @@ tfoot td { font-weight: 650; border: 0; }
 .pick li + li { border-top: 1px solid var(--line); }
 .pick li:hover { background: var(--well); }
 .pick li[aria-selected='true'] { background: color-mix(in srgb, var(--honey) 26%, var(--paper)); }
+
+/* Belege */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tx.drop { background: color-mix(in srgb, var(--honey) 40%, var(--paper)); outline: 2px dashed var(--honey); outline-offset: -2px; }
+.clip { margin-left: 6px; color: var(--muted); }
+.clip .icon { width: 15px; height: 15px; vertical-align: -2px; }
+label.button { display: inline-flex; align-items: center; width: fit-content; border-radius: 7px; padding: 6px 12px; background: var(--well); font-size: inherit; font-weight: inherit; position: relative; }
+label.button:focus-within { outline: 2px solid var(--honey); }
+.field > .label { font-size: 13px; font-weight: 550; }
+.attached li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.attached .link { overflow-wrap: anywhere; text-align: left; }
+.receipts td:first-child { overflow-wrap: anywhere; }
+.receipts small { display: block; color: var(--muted); }
+.receipts small.problem { color: var(--bad); }

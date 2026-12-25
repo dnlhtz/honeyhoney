@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { CALLS } from './api.ts';
 
 const on = (channel: string) => (listener: (value: unknown) => void) => {
@@ -16,6 +16,7 @@ const call = (name: string) => async (...args: unknown[]) => {
 
 contextBridge.exposeInMainWorld('honey', {
   ...Object.fromEntries(CALLS.map((name) => [name, call(name)])),
+  pathOf: (file: File) => webUtils.getPathForFile(file),
   onData: on('data'),
   onBank: on('bank'),
   onLocked: on('locked'),

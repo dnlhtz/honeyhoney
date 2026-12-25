@@ -2,12 +2,28 @@ import type { Data } from '../core/types.ts';
 import type { Action } from '../core/store.ts';
 import type { Bank, BankQuestion } from '../bank/provider.ts';
 import type { FintsLogin } from '../bank/fints.ts';
+import type { InboxFile } from './receipts.ts';
+import type { ReceiptFacts } from '../core/receipts.ts';
+
+/** Woher ein Beleg kommt: aus dem Belegordner, von einem Pfad auf dem Rechner oder als Inhalt, wenn die Quelle keinen Pfad hat. */
+/** Was die KI mit einem neuen Beleg gemacht hat. */
+export interface MatchResult {
+  file: string;
+  facts?: ReceiptFacts;
+  /** Der Umsatz, an dem der Beleg jetzt hängt. */
+  txId?: string;
+  why: string;
+}
+
+export type ReceiptSource = { inbox: string } | { path: string } | { name: string; bytes: Uint8Array };
 
 export interface Status {
   vault: 'fehlt' | 'gesperrt' | 'offen';
   access?: { applicationId: string; redirectUrl: string };
   /** Die Registrierungsnummer für den direkten Bankzugang. */
   fints?: { productId: string };
+  /** Ob ein KI-Schlüssel hinterlegt ist. Der Schlüssel selbst verlässt den Hauptprozess nicht. */
+  aiKey?: boolean;
 }
 
 /** Der Zugang für Assistenten über MCP. */
@@ -60,6 +76,22 @@ export interface Api {
   addStatement(id: string, bytes: Uint8Array): Promise<void>;
   readStatement(id: string): Promise<Uint8Array>;
   deleteStatement(id: string): Promise<void>;
+  /** Lässt den Nutzer den Belegordner wählen. Liefert, ob einer gewählt wurde. */
+  chooseReceiptFolder(): Promise<boolean>;
+  /** Neue Belege im Ordner. Leer, solange kein Ordner gewählt ist. */
+  receiptInbox(): Promise<InboxFile[]>;
+  /** Hängt einen Beleg an einen Umsatz und legt die Datei unter „_zugeordnet“ ab. */
+  attachReceipt(txId: string, source: ReceiptSource): Promise<void>;
+  /** Löst die Zuordnung. Die Datei kommt zurück zu den neuen Belegen. */
+  removeReceipt(id: string): Promise<void>;
+  /** Stellt ein, wer Belege liest. Ohne `key` bleibt der gespeicherte Schlüssel, ein leerer löscht ihn. */
+  setAi(config: { kind: 'anthropic' | 'lokal'; model: string; url?: string; key?: string }): Promise<void>;
+  /** Lässt die KI einen neuen Beleg lesen und hängt ihn an den passenden Umsatz, wenn die Zuordnung eindeutig ist. */
+  matchReceipt(name: string): Promise<MatchResult>;
+  openReceipt(id: string): Promise<void>;
+  openReceiptFolder(): Promise<void>;
+  /** Der Pfad einer Datei, die auf das Fenster gezogen wurde. Leer, wenn sie keinen hat. */
+  pathOf(file: File): string;
   backup(): Promise<boolean>;
   restore(password: string): Promise<Data | undefined>;
   onData(listener: (data: Data) => void): () => void;
@@ -69,5 +101,5 @@ export interface Api {
 
 export const CALLS = [
   'status', 'create', 'unlock', 'lock', 'changePassword', 'dispatch', 'setAccess', 'setFints', 'connectFints', 'answerBank', 'banks', 'connectBank', 'finishBankPage', 'sync', 'cancelBank', 'reopenBankPage',
-  'removeConnection', 'send', 'checkPayment', 'updateQuotes', 'mcp', 'renewMcpToken', 'saveFile', 'addStatement', 'readStatement', 'deleteStatement', 'backup', 'restore',
+  'removeConnection', 'send', 'checkPayment', 'updateQuotes', 'mcp', 'renewMcpToken', 'saveFile', 'addStatement', 'readStatement', 'deleteStatement', 'backup', 'restore', 'chooseReceiptFolder', 'receiptInbox', 'attachReceipt', 'removeReceipt', 'setAi', 'matchReceipt', 'openReceipt', 'openReceiptFolder',
 ] as const satisfies (keyof Api)[];

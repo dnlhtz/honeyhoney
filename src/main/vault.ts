@@ -9,7 +9,7 @@ import type { FintsConfig } from '../bank/fints.ts';
 
 export interface Contents {
   data: Data;
-  secrets: { enableBanking?: EnableBankingConfig; fints?: FintsConfig; mcpToken?: string };
+  secrets: { enableBanking?: EnableBankingConfig; fints?: FintsConfig; mcpToken?: string; aiKey?: string };
 }
 
 interface Header {

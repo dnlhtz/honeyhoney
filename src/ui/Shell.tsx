@@ -18,14 +18,15 @@ import { Statements } from './statements.tsx';
 import { SettingsView } from './settings.tsx';
 import { Welcome } from './welcome.tsx';
 import { Icon, type IconName } from './icons.tsx';
+import { Receipts } from './receipts.tsx';
 
 export type View =
   | { page: 'umsaetze'; accountId?: string; query?: string }
-  | { page: 'wertpapiere' | 'auswertung' | 'abos' | 'verliehen' | 'budgets' | 'kategorien' | 'dokumente' | 'einstellungen' }
+  | { page: 'wertpapiere' | 'auswertung' | 'abos' | 'verliehen' | 'belege' | 'budgets' | 'kategorien' | 'dokumente' | 'einstellungen' }
   | { page: 'zahlungen'; draft?: PaymentFields };
 
 const PAGES = [
-  ['zahlungen', 'Zahlungen', 'send'], ['wertpapiere', 'Wertpapiere', 'show_chart'], ['auswertung', 'Auswertung', 'donut_small'], ['abos', 'Abos', 'subscriptions'], ['budgets', 'Budgets', 'savings'], ['verliehen', 'Verliehen', 'handshake'], ['kategorien', 'Kategorien und Regeln', 'sell'],
+  ['zahlungen', 'Zahlungen', 'send'], ['wertpapiere', 'Wertpapiere', 'show_chart'], ['auswertung', 'Auswertung', 'donut_small'], ['abos', 'Abos', 'subscriptions'], ['budgets', 'Budgets', 'savings'], ['verliehen', 'Verliehen', 'handshake'], ['belege', 'Belege', 'receipt_long'], ['kategorien', 'Kategorien und Regeln', 'sell'],
   ['dokumente', 'Kontoauszüge', 'description'], ['einstellungen', 'Einstellungen', 'settings'],
 ] as const;
 const ACCOUNT_ICONS: Record<Account['type'], IconName> = { giro: 'account_balance', spar: 'savings', kreditkarte: 'credit_card', depot: 'show_chart', darlehen: 'real_estate_agent', bar: 'payments', sonstige: 'wallet' };
@@ -100,7 +101,7 @@ export function Shell() {
             {bank.problems.map((p) => <span key={p}>{p}</span>)}
           </div>
         )}
-        {!data.accounts.length && !['einstellungen', 'kategorien', 'wertpapiere', 'verliehen'].includes(view.page) ? (
+        {!data.accounts.length && !['einstellungen', 'kategorien', 'wertpapiere', 'verliehen', 'belege'].includes(view.page) ? (
           <Welcome onAdd={() => setAdding(true)} onSettings={() => setView({ page: 'einstellungen' })} />
         ) : view.page === 'umsaetze' ? (
           selected?.type === 'depot' && selected.source.kind === 'bank' ? <BankDepot key={selected.id} account={selected} onEdit={() => setEditing(selected)} />
@@ -112,6 +113,7 @@ export function Shell() {
         : view.page === 'auswertung' ? <Reports onOpen={(query) => setView({ page: 'umsaetze', query })} />
         : view.page === 'abos' ? <Subscriptions onOpen={(query) => setView({ page: 'umsaetze', query })} />
         : view.page === 'verliehen' ? <Loans onOpen={(query) => setView({ page: 'umsaetze', query })} />
+        : view.page === 'belege' ? <Receipts onOpen={(query) => setView({ page: 'umsaetze', query })} />
         : view.page === 'budgets' ? <Budgets onOpen={(query) => setView({ page: 'umsaetze', query })} />
         : view.page === 'kategorien' ? <Categories />
         : view.page === 'dokumente' ? <Statements />

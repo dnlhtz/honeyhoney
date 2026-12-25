@@ -79,6 +79,16 @@ Die Symbole in der Oberfläche sind [Material Symbols](https://fonts.google.com/
 
 Der Bereich „Abos“ zeigt, was regelmäßig abgebucht wird und noch läuft, mit Rhythmus, nächstem erwarteten Termin und Kosten im Jahr. Erkannt wird ein Empfänger, der dreimal im gleichen Rhythmus abgebucht hat (jährlich reichen zwei Abbuchungen mit gleichem Betrag). Als Abo zählt, was nach Anbieter, Verwendungszweck oder Kategorie danach aussieht. Alles andere steht als feste Kosten darunter und lässt sich von Hand umordnen. Die Erkennung läuft in `src/core/subscriptions.ts` und schätzt nur: Ein neues Abo erscheint erst nach der dritten Abbuchung.
 
+### Belege
+
+Im Bereich „Belege“ wählst du einen Ordner auf dem Rechner. Was direkt darin liegt (PDF, Bilder, Textdateien, E-Mails), gilt als neuer Beleg. Hängt ein Beleg an einem Umsatz, wandert die Datei in den Unterordner `_zugeordnet` und bekommt Tag und Namen des Umsatzes vorangestellt. Löst du die Zuordnung, liegt sie wieder bei den neuen. Im Tresor steht nur, welche Datei zu welchem Umsatz gehört.
+
+Drei Wege führen zum Umsatz:
+
+- Eine Datei in der Umsatzliste auf einen Umsatz ziehen oder im Detail „Beleg hinzufügen“ wählen. Dateien von außerhalb des Belegordners werden kopiert.
+- „Mit KI zuordnen“: Eine KI liest aus jedem neuen Beleg Betrag, Datum, Aussteller und Belegnummer. Den Umsatz sucht die App danach selbst (`src/core/receipts.ts`): Der Betrag muss auf den Cent stimmen, der Umsatz liegt zwischen 10 Tagen vor und 90 Tagen nach dem Belegdatum und hat noch keinen Beleg; bei mehreren Treffern entscheiden Belegnummer oder Name, und ohne eindeutigen Treffer bleibt der Beleg liegen. Die KI ist entweder Claude über einen eigenen API-Schlüssel (er liegt verschlüsselt im Tresor, der Inhalt des Belegs geht an Anthropic, die Umsätze nicht) oder ein lokales Modell über eine OpenAI-artige Schnittstelle wie bei Ollama oder LM Studio (dann bleibt alles auf dem Rechner; von PDF bekommt das Modell nur den Text, für Fotos braucht es ein Modell, das Bilder liest).
+- Ein Assistent über MCP: `belege_auflisten`, `beleg_lesen`, `beleg_zuordnen`.
+
 ### Verliehen
 
 Im Bereich „Verliehen“ steht, wem du Geld geliehen hast: Betrag, Datum, auf Wunsch Zinsen und ein Rückzahltermin. Die Zinsen sind entweder ein fester Prozentsatz im Jahr oder ein Aufschlag in Prozentpunkten über dem Basiszinssatz nach § 247 BGB. Dann rechnet die App für jeden Tag mit dem Basiszinssatz dieses Tages. Die Werte der Deutschen Bundesbank seit 2002 liegen in `src/core/baserate.ts` (geprüft bis zum 1. Januar 2027); zu jedem späteren Halbjahrestermin fragt die App nach dem neuen Wert, weil sie ihn nicht selbst abruft. Eine Rückzahlung ist entweder ein eingegangener Umsatz, den du aus einer Liste wählst (jeder Umsatz zählt nur einmal), oder Bargeld, das sich zusätzlich in einem selbst geführten Konto buchen lässt. Zinsen laufen einfach und taggenau auf den offenen Betrag (Jahr mit 365 Tagen, kein Zinseszins), eine Rückzahlung tilgt zuerst die Zinsen. Die Rechnung steht in `src/core/loans.ts`.
