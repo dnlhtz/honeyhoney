@@ -5,7 +5,7 @@ import { loanProblems } from './loans.ts';
 export function emptyData(): Data {
   return {
     version: 1, accounts: [], transactions: [], categories: defaultCategories(), rules: [], budgets: [], payments: [],
-    templates: [], holdings: [], trades: [], quotes: [], symbols: [], statements: [], subscriptionMarks: {}, loans: [], settings: { autoLockMinutes: 10, syncOnOpen: false },
+    templates: [], holdings: [], trades: [], quotes: [], symbols: [], statements: [], subscriptionMarks: {}, loans: [], baseRates: [], settings: { autoLockMinutes: 10, syncOnOpen: false },
   };
 }
 
@@ -35,6 +35,8 @@ export type Action =
   | { type: 'budget/save'; budget: Budget }
   | { type: 'loan/save'; loan: Loan }
   | { type: 'loan/delete'; id: string }
+  /** Ohne `rate` wird der nachgetragene Wert entfernt. */
+  | { type: 'baserate/save'; from: string; rate?: number }
   /** Ohne `mark` gilt wieder die Erkennung. */
   | { type: 'subscription/mark'; key: string; mark?: 'abo' | 'kein' }
   | { type: 'budget/delete'; id: string }
@@ -162,6 +164,11 @@ export function reduce(data: Data, action: Action): Data {
       const bad = loanProblems(action.loan).length > 0 || action.loan.repayments.some((r) => !Number.isInteger(r.amount) || r.amount <= 0 || (r.txId && taken.has(r.txId)));
       if (bad) return data;
       return { ...data, loans: put(data.loans, action.loan) };
+    }
+    case 'baserate/save': {
+      const rest = data.baseRates.filter((r) => r.from !== action.from);
+      const valid = /^\d{4}-(01|07)-01$/.test(action.from) && action.rate !== undefined && action.rate >= -10 && action.rate <= 50;
+      return { ...data, baseRates: valid ? [...rest, { from: action.from, rate: action.rate! }].sort((a, b) => a.from.localeCompare(b.from)) : rest };
     }
     case 'loan/delete': return { ...data, loans: data.loans.filter((l) => l.id !== action.id) };
     case 'budget/save': return { ...data, budgets: put(data.budgets, action.budget) };

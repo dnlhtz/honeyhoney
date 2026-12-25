@@ -198,6 +198,12 @@ export interface Statement {
   size: number;
 }
 
+/** Basiszinssatz nach § 247 BGB in Prozent, gültig ab einem Tag. */
+export interface BaseRate {
+  from: string;
+  rate: number;
+}
+
 /** Eine Rückzahlung. Mit `txId` gehört sie zu einem eingegangenen Umsatz, ohne kam sie bar. */
 export interface LoanRepayment {
   id: string;
@@ -215,6 +221,8 @@ export interface Loan {
   date: string;
   /** Prozent im Jahr. Fehlt die Angabe, ist das Darlehen zinslos. */
   interestRate?: number;
+  /** `interestRate` sind Prozentpunkte über dem Basiszinssatz nach § 247 BGB. Der Zins ändert sich dann mit ihm. */
+  interestBase?: boolean;
   dueDate?: string;
   note?: string;
   repayments: LoanRepayment[];
@@ -248,6 +256,8 @@ export interface Data {
   /** Entscheidungen des Nutzers, ob eine regelmäßige Abbuchung ein Abo ist, je Kennung aus der Erkennung. */
   subscriptionMarks: Record<string, 'abo' | 'kein'>;
   loans: Loan[];
+  /** Vom Nutzer nachgetragene Basiszinssätze. Sie ergänzen die mitgelieferte Liste. */
+  baseRates: BaseRate[];
   settings: Settings;
   lastSync?: string;
 }

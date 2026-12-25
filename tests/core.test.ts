@@ -6,7 +6,8 @@ import { addDays, addMonths, monthEnd, periodAt } from '../src/core/dates.ts';
 import { categorize, defaultCategories, matches } from '../src/core/categories.ts';
 import { search } from '../src/core/search.ts';
 import { balanceHistory, balanceOf, budgetState, categorySums, monthlyFlow } from '../src/core/reports.ts';
-import { loanProblems, loanState } from '../src/core/loans.ts';
+import { loanProblems, loanRate, loanState } from '../src/core/loans.ts';
+import { baseRateOn, baseRates, missingBaseRate } from '../src/core/baserate.ts';
 import { findSubscriptions } from '../src/core/subscriptions.ts';
 import { fillPlaceholders, findRecurring, paymentProblems, readPaymentText } from '../src/core/payments.ts';
 import { emptyData, reduce } from '../src/core/store.ts';
@@ -284,6 +285,31 @@ describe('Verliehenes Geld', () => {
     // Ist der Betrag getilgt, laufen keine Zinsen mehr.
     const all = { ...paid, repayments: [{ id: 'r', date: '2026-04-11', amount: 101_000 }] };
     expect(loanState(all, '2030-01-01')).toEqual({ repaid: 101_000, interest: 1000, owed: 0, over: 0, done: true });
+  });
+
+  it('rechnet Zinsen über dem Basiszinssatz mit dem Satz jedes Tages', () => {
+    expect(baseRateOn('2026-06-30')).toBe(1.27);
+    expect(baseRateOn('2026-07-01')).toBe(1.52);
+    expect(baseRateOn('2027-03-01')).toBe(2.02);
+    expect(baseRateOn('2020-05-05')).toBe(-0.88);
+    const base = { id: 'b', person: 'Kim', amount: 365_000, date: '2026-06-21', interestRate: 5, interestBase: true, repayments: [] } satisfies import('../src/core/types.ts').Loan;
+    expect(loanRate(base, '2026-06-21')).toBeCloseTo(6.27);
+    // Zehn Tage zu 6,27 % und zehn Tage zu 6,52 % auf 3.650 €: 6,27 € plus 6,52 €.
+    expect(loanState(base, '2026-07-11')).toMatchObject({ interest: 1279, owed: 366_279 });
+    // Ein negativer Basiszinssatz drückt den Zins nie unter null.
+    expect(loanRate({ interestRate: 0.5, interestBase: true }, '2020-05-05')).toBe(0);
+    expect(loanRate({ interestRate: 0, interestBase: true }, '2026-08-01')).toBe(1.52);
+    // Ein selbst nachgetragener Wert gilt ab seinem Tag.
+    const own = baseRates([{ from: '2027-07-01', rate: 3 }]);
+    expect(baseRateOn('2027-08-01', own)).toBe(3);
+    expect(missingBaseRate('2027-06-30')).toBeUndefined();
+    expect(missingBaseRate('2027-07-01')).toBe('2027-07-01');
+    expect(missingBaseRate('2027-08-01', [{ from: '2027-07-01', rate: 3 }])).toBeUndefined();
+    expect(missingBaseRate('2028-02-01', [{ from: '2027-07-01', rate: 3 }])).toBe('2028-01-01');
+    let data = reduce(emptyData(), { type: 'baserate/save', from: '2027-07-01', rate: 3 });
+    expect(reduce(data, { type: 'baserate/save', from: '2027-08-15', rate: 3 }).baseRates).toHaveLength(1);
+    data = reduce(data, { type: 'baserate/save', from: '2027-07-01' });
+    expect(data.baseRates).toEqual([]);
   });
 
   it('prüft die Angaben und lässt einen Umsatz nur einmal als Rückzahlung zu', () => {

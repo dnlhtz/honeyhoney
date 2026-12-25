@@ -129,7 +129,8 @@ try {
     await page.getByLabel('Betrag', { exact: true }).fill('5000');
     const lent = new Date(Date.now() - 100 * 86_400_000).toISOString().slice(0, 10);
     await page.getByLabel('Verliehen am').fill(lent);
-    await page.getByLabel(/Zinsen in Prozent/).fill('3,65');
+    await page.getByLabel('Zinsart').selectOption('fest');
+    await page.getByLabel('Prozent im Jahr').fill('3,65');
     await page.getByRole('button', { name: 'Speichern' }).click();
     const loan = page.getByRole('listitem', { name: 'Darlehen an Kim Morgenrot' });
     // 5.000 € zu 3,65 % sind 50 Cent am Tag, nach 100 Tagen also 50 €.
@@ -153,6 +154,21 @@ try {
     await loan.getByText(/3\.484,50\s€ zurückgezahlt/).waitFor();
     await shot(page, '06d-verliehen');
     assert.ok(before >= 1);
+  });
+  await step('Zinsen über dem Basiszinssatz', async () => {
+    await page.getByRole('button', { name: 'Geld verleihen' }).click();
+    await page.getByLabel('An wen').fill('Alex Nordlicht');
+    await page.getByLabel('Betrag', { exact: true }).fill('1000');
+    await page.getByLabel('Zinsart').selectOption('basis');
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await page.getByText('Der Aufschlag fehlt.').waitFor();
+    await page.getByLabel('Prozentpunkte über dem Basiszinssatz').fill('5');
+    await page.getByText(/Das ergibt heute \d+,\d+\s% im Jahr/).waitFor();
+    await shot(page, '06e-basiszins');
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await page.getByRole('listitem', { name: 'Darlehen an Alex Nordlicht' }).getByText(/5 Prozentpunkte über dem Basiszinssatz, zurzeit/).waitFor();
+    await page.getByRole('region', { name: 'Basiszinssatz' }).getByText(/Deutschen Bundesbank/).waitFor();
+    await shot(page, '06f-verliehen-basiszins');
   });
   await step('Demo-Überweisung geht an keine Bank', async () => {
     await side.getByRole('button', { name: 'Zahlungen' }).click();

@@ -2,19 +2,24 @@ import { useState } from 'react';
 import type { Loan, LoanRepayment, Tx } from '../core/types.ts';
 import { formatDate, formatMoney } from '../core/format.ts';
 import { today } from '../core/dates.ts';
-import { loanProblems, loanState } from '../core/loans.ts';
+import { loanProblems, loanRate, loanState } from '../core/loans.ts';
+import { baseRateOn, baseRates, missingBaseRate } from '../core/baserate.ts';
 import { newId, useStore } from './state.tsx';
 import { AmountInput, ConfirmButton, Dialog, Empty, Field, Money } from './parts.tsx';
 import { Icon } from './icons.tsx';
 
 const percent = (rate: number): string => `${String(rate).replace('.', ',')} %`;
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+const parse = (text: string): number | undefined => (text.trim() === '' ? undefined : Number(text.trim().replace(',', '.').replace('−', '-')));
 
 export function Loans({ onOpen }: { onOpen(query: string): void }) {
   const { data, dispatch, attempt } = useStore();
   const [editing, setEditing] = useState<Loan>();
   const [repaying, setRepaying] = useState<Loan>();
   const now = today();
-  const states = data.loans.map((loan) => ({ loan, state: loanState(loan, now) }));
+  const rates = baseRates(data.baseRates);
+  const states = data.loans.map((loan) => ({ loan, state: loanState(loan, now, rates) }));
+  const variable = data.loans.some((l) => l.interestBase);
   const open = states.filter((x) => !x.state.done);
   const done = states.filter((x) => x.state.done);
   const owed = open.reduce((s, x) => s + x.state.owed, 0);
@@ -30,7 +35,7 @@ export function Loans({ onOpen }: { onOpen(query: string): void }) {
       <li key={loan.id} className={late ? 'over' : undefined} aria-label={`Darlehen an ${loan.person}`}>
         <div className="budget-top">
           <strong>{loan.person}</strong>
-          <span className="muted">{formatMoney(loan.amount)} am {formatDate(loan.date)}{loan.interestRate ? `, ${percent(loan.interestRate)} Zinsen im Jahr` : ', zinslos'}{loan.dueDate ? `, zurück bis ${formatDate(loan.dueDate)}` : ''}</span>
+          <span className="muted">{formatMoney(loan.amount)} am {formatDate(loan.date)}{loan.interestBase ? `, ${String(loan.interestRate ?? 0).replace('.', ',')} Prozentpunkte über dem Basiszinssatz, zurzeit ${percent(round2(loanRate(loan, now, rates)))} im Jahr` : loan.interestRate ? `, ${percent(loan.interestRate)} Zinsen im Jahr` : ', zinslos'}{loan.dueDate ? `, zurück bis ${formatDate(loan.dueDate)}` : ''}</span>
           <button className="link" onClick={() => setEditing(loan)}><Icon name="edit" />Bearbeiten</button>
         </div>
         <div className="comb" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round((state.repaid / total) * 100))} aria-label={`${loan.person}: zurückgezahlt`}>
@@ -76,21 +81,62 @@ export function Loans({ onOpen }: { onOpen(query: string): void }) {
       <ul className="budgets loans">{open.map(card)}</ul>
       {done.length > 0 && <section><h2>Zurückgezahlt</h2><ul className="budgets loans">{done.map(card)}</ul></section>}
       {data.loans.length > 0 && <p className="muted">Zinsen laufen taggenau auf den offenen Betrag, ohne Zinseszins. Eine Rückzahlung tilgt zuerst die aufgelaufenen Zinsen. Verliehenes Geld zählt nicht zum Gesamtvermögen in der Seitenleiste.</p>}
+      {variable && <BaseRateNote />}
       {editing && <LoanDialog loan={editing} onClose={() => setEditing(undefined)} />}
       {repaying && <RepaymentDialog loan={data.loans.find((l) => l.id === repaying.id) ?? repaying} onClose={() => setRepaying(undefined)} />}
     </div>
   );
 }
 
+/** Zeigt den Basiszinssatz und fragt nach dem neuen Wert, sobald ein Halbjahrestermin ohne geprüften Wert erreicht ist. */
+function BaseRateNote() {
+  const { data, dispatch, attempt } = useStore();
+  const [value, setValue] = useState('');
+  const now = today();
+  const rates = baseRates(data.baseRates);
+  const missing = missingBaseRate(now, data.baseRates);
+  const upcoming = rates.find((r) => r.from > now);
+  const parsed = parse(value);
+  const valid = parsed !== undefined && !Number.isNaN(parsed) && parsed >= -10 && parsed <= 50;
+  return (
+    <section aria-label="Basiszinssatz">
+      <h2>Basiszinssatz</h2>
+      <p className="muted">Der Basiszinssatz nach § 247 BGB liegt nach den Angaben der Deutschen Bundesbank zurzeit bei {percent(baseRateOn(now, rates))}{upcoming ? ` und ab dem ${formatDate(upcoming.from)} bei ${percent(upcoming.rate)}` : ''}. Er kann sich zum 1. Januar und zum 1. Juli ändern.</p>
+      {missing && (
+        <form className="row problem" role="alert" onSubmit={(e) => { e.preventDefault(); if (valid) void attempt(() => dispatch({ type: 'baserate/save', from: missing, rate: parsed }), 'Basiszinssatz gespeichert').then((ok) => ok && setValue('')); }}>
+          <label>Für die Zeit ab dem {formatDate(missing)} kennt die App noch keinen Wert und rechnet mit dem letzten weiter. Neuer Basiszinssatz in Prozent: <input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} /></label>
+          <button disabled={!valid}><Icon name="check" />Speichern</button>
+        </form>
+      )}
+      {data.baseRates.length > 0 && (
+        <ul>
+          {data.baseRates.map((r) => (
+            <li key={r.from}>Selbst eingetragen: {percent(r.rate)} ab dem {formatDate(r.from)} <ConfirmButton confirm="Wert entfernen" onConfirm={() => void attempt(() => dispatch({ type: 'baserate/save', from: r.from }))}><Icon name="delete" />Entfernen</ConfirmButton></li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function LoanDialog({ loan, onClose }: { loan: Loan; onClose(): void }) {
   const { data, dispatch, attempt } = useStore();
   const [draft, setDraft] = useState(loan);
+  const [kind, setKind] = useState<'ohne' | 'fest' | 'basis'>(loan.interestBase ? 'basis' : loan.interestRate ? 'fest' : 'ohne');
   const [rate, setRate] = useState(loan.interestRate === undefined ? '' : String(loan.interestRate).replace('.', ','));
+  const rates = baseRates(data.baseRates);
   const [tried, setTried] = useState(false);
   const exists = data.loans.some((l) => l.id === loan.id);
-  const parsed = rate.trim() === '' ? undefined : Number(rate.trim().replace(',', '.'));
-  const next: Loan = { ...draft, person: draft.person.trim(), interestRate: parsed || undefined, note: draft.note?.trim() || undefined };
-  const problems = [...loanProblems({ ...next, interestRate: parsed }), ...(parsed !== undefined && Number.isNaN(parsed) ? ['Der Zinssatz ist keine Zahl.'] : [])];
+  const parsed = kind === 'ohne' ? undefined : parse(rate);
+  const base = kind === 'basis';
+  // Null Punkte über dem Basiszinssatz sind ein gültiger Zins, ein fester Satz von null ist zinslos.
+  const next: Loan = { ...draft, person: draft.person.trim(), interestRate: base ? parsed : parsed || undefined, interestBase: base || undefined, note: draft.note?.trim() || undefined };
+  const problems = [
+    ...loanProblems({ ...next, interestRate: parsed }),
+    ...(kind !== 'ohne' && parsed === undefined ? [base ? 'Der Aufschlag fehlt.' : 'Der Zinssatz fehlt.'] : []),
+    ...(parsed !== undefined && Number.isNaN(parsed) ? ['Der Zinssatz ist keine Zahl.'] : []),
+  ];
+  const current = baseRateOn(today(), rates);
   return (
     <Dialog title={exists ? 'Darlehen bearbeiten' : 'Geld verleihen'} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); setTried(true); if (!problems.length) void attempt(() => dispatch({ type: 'loan/save', loan: next })).then((ok) => ok && onClose()); }}>
@@ -100,9 +146,23 @@ function LoanDialog({ loan, onClose }: { loan: Loan; onClose(): void }) {
           <Field label="Verliehen am"><input type="date" value={draft.date} max={today()} onChange={(e) => setDraft({ ...draft, date: e.target.value })} /></Field>
         </div>
         <div className="pair">
-          <Field label="Zinsen in Prozent im Jahr (freiwillig)"><input inputMode="decimal" placeholder="zinslos" value={rate} onChange={(e) => setRate(e.target.value)} /></Field>
-          <Field label="Zurück bis (freiwillig)"><input type="date" value={draft.dueDate ?? ''} onChange={(e) => setDraft({ ...draft, dueDate: e.target.value || undefined })} /></Field>
+          <Field label="Zinsart">
+            <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+              <option value="ohne">Zinslos</option>
+              <option value="fest">Fester Zinssatz</option>
+              <option value="basis">Über Basiszinssatz</option>
+            </select>
+          </Field>
+          {kind === 'fest' && <Field label="Prozent im Jahr"><input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></Field>}
+          {kind === 'basis' && <Field label="Prozentpunkte über dem Basiszinssatz"><input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></Field>}
         </div>
+        {kind === 'basis' && (
+          <p className="muted">
+            Der Basiszinssatz nach § 247 BGB liegt zurzeit bei {percent(current)}.
+            {parsed !== undefined && !Number.isNaN(parsed) ? ` Das ergibt heute ${percent(round2(Math.max(0, current + parsed)))} im Jahr.` : ''} Der Zins ändert sich mit ihm, jeweils zum 1. Januar und zum 1. Juli.
+          </p>
+        )}
+        <Field label="Zurück bis (freiwillig)"><input type="date" value={draft.dueDate ?? ''} onChange={(e) => setDraft({ ...draft, dueDate: e.target.value || undefined })} /></Field>
         <Field label="Notiz (freiwillig)"><input value={draft.note ?? ''} maxLength={200} onChange={(e) => setDraft({ ...draft, note: e.target.value })} /></Field>
         {tried && problems.length > 0 && <ul className="problem" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
         <footer>
@@ -124,7 +184,7 @@ function RepaymentDialog({ loan, onClose }: { loan: Loan; onClose(): void }) {
   const [date, setDate] = useState(now);
   const [note, setNote] = useState('');
   const [cashAccount, setCashAccount] = useState('');
-  const state = loanState(loan, now);
+  const state = loanState(loan, now, baseRates(data.baseRates));
   const taken = new Set(data.loans.flatMap((l) => l.repayments.map((r) => r.txId)));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const candidates = data.transactions
