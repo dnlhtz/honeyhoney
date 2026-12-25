@@ -4,7 +4,8 @@ import type { BankSnapshot } from '../core/store.ts';
 /** Eine Rückfrage an den Nutzer mitten in einem Bankvorgang. */
 export interface BankQuestion {
   /** freigabe: Der Nutzer bestätigt, dass er den Vorgang in der App seiner Bank freigegeben hat. */
-  kind: 'pin' | 'tan' | 'wahl' | 'freigabe';
+  /** entscheidung: Die erste Auswahl führt fort, die zweite bricht ab. Beide stehen als Knöpfe da, nichts ist vorgewählt. */
+  kind: 'pin' | 'tan' | 'wahl' | 'freigabe' | 'entscheidung';
   title: string;
   text?: string;
   options?: { value: string; label: string }[];

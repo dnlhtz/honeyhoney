@@ -32,7 +32,9 @@ In den Einstellungen lässt sich ein MCP-Server einschalten. Darüber kann ein A
 
 Deutsche Banken lassen sich auch ohne Zwischendienst verbinden, mit Anmeldename, PIN und TAN. Dafür braucht die App eine Registrierungsnummer der Deutschen Kreditwirtschaft. Die Registrierung ist kostenlos, das Formular steht auf [fints.org](https://www.fints.org/de/hersteller/produktregistrierung), die Bearbeitung dauert meist 10 bis 15 Werktage. Die Nummer trägst du in den Einstellungen ein, sie liegt nur im Tresor und gehört nicht ins Repository.
 
-Danach unter „Konto hinzufügen“ die Bank direkt verbinden: Bankleitzahl, FinTS-Adresse der Bank, Anmeldename und PIN. Die App holt Salden, Umsätze, Kreditkartenumsätze und den Depotbestand. Der erste Abruf reicht ein Jahr zurück. Unterstützt sind Freigabe in der App der Bank, TAN-Eingabe und photoTAN-Bild, nicht aber chipTAN mit Flickercode. Überweisungen gehen über FinTS noch nicht. Die Verbindung nutzt die Bibliothek [lib-fints](https://github.com/robocode13/lib-fints) (LGPL-2.1-or-later) und ist bisher nur gegen eine nachgestellte Bank getestet.
+Danach unter „Konto hinzufügen“ die Bank direkt verbinden: Bankleitzahl, FinTS-Adresse der Bank, Anmeldename und PIN. Die App holt Salden, Umsätze, Kreditkartenumsätze und den Depotbestand. Der erste Abruf reicht ein Jahr zurück. Unterstützt sind Freigabe in der App der Bank, TAN-Eingabe und photoTAN-Bild, nicht aber chipTAN mit Flickercode. Die Verbindung nutzt die Bibliothek [lib-fints](https://github.com/robocode13/lib-fints) (LGPL-2.1-or-later) und ist bisher nur gegen eine nachgestellte Bank getestet.
+
+Überweisungen gehen über FinTS als einzelne SEPA-Überweisung, die sofort ausgeführt wird. Terminüberweisungen, Echtzeitüberweisungen, Daueraufträge und Lastschriften gehen nicht. Die Bank prüft zuerst, ob der Name des Empfängers zur IBAN passt. Weicht er ab, zeigt die App das Ergebnis und die Hinweise der Bank und sendet nur nach ausdrücklicher Entscheidung. Danach folgt die Freigabe per App oder TAN. Bleibt das Ergebnis offen, etwa weil die Antwort der Bank verloren ging, steht der Auftrag als „Ergebnis unklar“ im Ausgang und lässt sich nicht erneut senden. „Status prüfen“ sucht ihn dann über seine Referenz in den Umsätzen. Der Überweisungsteil der Bibliothek ist eine Vorabversion (`1.8.0-beta.1`), die laut ihrer Anleitung erst bei zwei Banken echt gelaufen ist. Die erste Überweisung also mit einem kleinen Betrag testen.
 
 ## Was die App kann
 
@@ -52,7 +54,7 @@ Noch nicht dabei: Daueraufträge, Lastschriften und Sammelüberweisungen an echt
 | Ordner | Aufgabe |
 | --- | --- |
 | `src/core` | Rechenkern ohne Oberfläche. `store.ts` ist die einzige Stelle, an der sich Daten ändern. |
-| `src/bank` | `provider.ts` beschreibt, was ein Bankzugang können muss. `enablebanking.ts` setzt es um. FinTS ließe sich daneben ergänzen. |
+| `src/bank` | `provider.ts` beschreibt, was ein Bankzugang können muss. `enablebanking.ts` und `fints.ts` setzen es um. |
 | `src/main` | Hauptprozess: Tresor, Bankvorgänge, Dateien. Nur er kennt Geheimnisse. |
 | `src/ui` | React-Oberfläche. Spricht nur über `src/main/api.ts` mit dem Hauptprozess. |
 

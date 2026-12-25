@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { AccountType as Kind, FinTSClient, FinTSConfig, type BankAccount, type BankingInformation, type ClientResponse } from 'lib-fints';
-import type { Account, AccountType, Holding, Tx } from '../core/types.ts';
+import { AccountType as Kind, FinTSClient, FinTSConfig, SepaValidationError, type BankAccount, type BankingInformation, type ClientResponse, type TransferResponse } from 'lib-fints';
+import type { Account, AccountType, Holding, Payment, Tx } from '../core/types.ts';
 import type { BankSnapshot } from '../core/store.ts';
-import { toCents } from '../core/format.ts';
+import { normalizeIban, toCents } from '../core/format.ts';
 import { addDays } from '../core/dates.ts';
-import { BankError, type BankSession } from './provider.ts';
+import { BankError, type BankSession, type PaymentOutcome } from './provider.ts';
 
 /** Eine Bank, direkt über FinTS mit PIN und TAN verbunden. */
 export interface FintsConnection {
@@ -39,7 +39,8 @@ export interface FintsLogin {
 export type FintsClient = { config: Pick<FinTSConfig, 'availableTanMethods' | 'selectedTanMethod' | 'bankingInformation'> } & Pick<FinTSClient,
   'synchronize' | 'synchronizeWithTan' | 'selectTanMethod' | 'selectTanMedia' | 'canGetTanMedia' | 'getTanMedia'
   | 'canGetAccountBalance' | 'getAccountBalance' | 'getAccountBalanceWithTan' | 'canGetAccountStatements' | 'getAccountStatements' | 'getAccountStatementsWithTan'
-  | 'canGetPortfolio' | 'getPortfolio' | 'getPortfolioWithTan' | 'canGetCreditCardStatements' | 'getCreditCardStatements' | 'getCreditCardStatementsWithTan'>;
+  | 'canGetPortfolio' | 'getPortfolio' | 'getPortfolioWithTan' | 'canGetCreditCardStatements' | 'getCreditCardStatements' | 'getCreditCardStatementsWithTan'
+  | 'canTransfer' | 'transfer' | 'confirmTransfer' | 'transferWithTan' | 'cancelTransfer'>;
 
 interface Options {
   /** Muss die Verbindungen dauerhaft sichern. */
@@ -58,6 +59,8 @@ const OVERLAP_DAYS = 10;
 /** Beim ersten Abruf. Für ältere Umsätze verlangen Banken meist eine TAN, manche lehnen ab. */
 const FIRST_DAYS = 365;
 const MEDIA_REQUIRED = 2;
+/** So oft fragt die App bei einer Überweisung nach Freigabe oder TAN, bevor sie aufgibt. */
+const TRANSFER_ROUNDS = 12;
 
 const hash = (...parts: unknown[]): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32);
 const day = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -166,7 +169,8 @@ export class Fints {
     return { snapshot, problems };
   }
 
-  private async load(c: FintsConnection, since: (accountId: string) => string | undefined, session: BankSession, snapshot: BankSnapshot, problems: string[]): Promise<void> {
+  /** Baut die Verbindung zu einer Bank auf. `keep` sichert, was die Bank dabei über sich mitgeteilt hat. */
+  private async open(c: FintsConnection, session: BankSession): Promise<{ client: FintsClient; keep(): Promise<void> }> {
     const pin = c.pin ?? await session.ask({ kind: 'pin', title: `${c.bankName}: PIN eingeben`, text: `Die PIN für ${c.userId} ist nicht gespeichert.` });
     if (!pin) throw new BankError('Ohne PIN geht es nicht weiter.');
     const info = structuredClone(c.info);
@@ -174,6 +178,18 @@ export class Fints {
     if (info.bpd) info.bpd.url = c.url;
     const config = FinTSConfig.fromBankingInformation(this.config.productId, this.options.version, info, c.userId, pin, c.tanMethodId, c.tanMedia);
     const client = this.client(config);
+    return {
+      client,
+      // Die Bank kann ihre Angaben bei jeder Anfrage erneuern.
+      keep: async () => {
+        const fresh = client.config.bankingInformation;
+        if (JSON.stringify(fresh) !== JSON.stringify(c.info)) await this.save(this.connections.map((x) => (x.id === c.id ? { ...x, info: fresh } : x)));
+      },
+    };
+  }
+
+  private async load(c: FintsConnection, since: (accountId: string) => string | undefined, session: BankSession, snapshot: BankSnapshot, problems: string[]): Promise<void> {
+    const { client, keep } = await this.open(c, session);
     const run = <R extends ClientResponse>(first: Promise<R>, next: (ref: string, tan?: string) => Promise<R>) => this.finish(client, c.bankName, session, first, next);
     const today = day(new Date());
     try {
@@ -222,17 +238,116 @@ export class Fints {
         }
       }
     } finally {
-      // Die Bank kann ihre Angaben bei jeder Anfrage erneuern.
-      const fresh = client.config.bankingInformation;
-      if (JSON.stringify(fresh) !== JSON.stringify(c.info)) {
-        await this.save(this.connections.map((x) => (x.id === c.id ? { ...x, info: fresh } : x)));
-      }
+      await keep();
     }
+  }
+
+  /**
+   * Sendet eine einzelne SEPA-Überweisung. Die Bank prüft zuerst, ob der Name zur IBAN passt. Passt er nicht, entscheidet der Nutzer.
+   * `started` sichert die Referenz, bevor der Auftrag zur Bank geht, damit er sich nach einem Absturz in den Umsätzen wiederfinden lässt.
+   */
+  async submit(payment: Payment, iban: string, connectionId: string, session: BankSession, started: (remoteId: string) => Promise<void>): Promise<PaymentOutcome> {
+    const c = this.connections.find((x) => x.id === connectionId);
+    if (!c) return { state: 'fehler', message: 'Die Verbindung zu dieser Bank gibt es nicht mehr. Verbinde sie neu.' };
+    const order = payment.orders[0]!;
+    let session_: { client: FintsClient; keep(): Promise<void> };
+    try {
+      session_ = await this.open(c, session);
+    } catch (e) {
+      return { state: 'fehler', message: e instanceof Error ? e.message : 'Die Überweisung ließ sich nicht vorbereiten.' };
+    }
+    const { client, keep } = session_;
+    const own = () => client.config.bankingInformation.upd?.bankAccounts.find((a) => a.iban && normalizeIban(a.iban) === normalizeIban(iban));
+    let r: TransferResponse;
+    try {
+      if (!own()) return { state: 'fehler', message: `${c.bankName} meldet dieses Konto nicht mehr.` };
+      if (!client.canTransfer(own())) {
+        // Bankangaben aus einer früheren Verbindung kennen die Regeln für Überweisungen noch nicht.
+        await this.finish(client, c.bankName, session, client.synchronize(), (ref, tan) => client.synchronizeWithTan(ref, tan));
+        await keep();
+      }
+      const account = own();
+      if (!account || !client.canTransfer(account)) return { state: 'fehler', message: `${c.bankName} nimmt von diesem Konto über FinTS keine Überweisungen an, oder das gewählte TAN-Verfahren reicht dafür nicht.` };
+      const endToEndId = order.endToEndId || randomUUID().replaceAll('-', '');
+      await started(endToEndId);
+      r = await client.transfer(account, { name: order.name, iban: order.iban, amount: order.amount / 100, purpose: order.purpose || undefined, endToEndId });
+    } catch (e) {
+      // Bis hierhin ist nichts zur Bank gegangen, was Geld bewegt.
+      const message = e instanceof SepaValidationError ? `Die Bank nimmt diese Angabe so nicht an: ${FIELDS[e.field] ?? e.field}. Erlaubt sind nur die Zeichen des SEPA-Zeichensatzes, also keine Emojis und nur wenige Sonderzeichen.`
+        : e instanceof Error ? e.message : 'Die Überweisung ließ sich nicht vorbereiten.';
+      return { state: 'fehler', message };
+    }
+    try {
+      for (let round = 0; r.success && (r.requiresVopConfirmation || r.requiresTan); round++) {
+        const step = await this.nextStep(client, c.bankName, order.name, r, round, session).catch(() => undefined);
+        if (!step) {
+          const dropped = await client.cancelTransfer(r.transferId);
+          if (!dropped) return { state: 'unklar', message: UNCLEAR };
+          return dropped.retrySafe ? { state: 'fehler', message: 'Nicht gesendet. Die Überweisung wurde vor der Freigabe abgebrochen.' } : toOutcome(dropped);
+        }
+        r = await step();
+      }
+      return toOutcome(r);
+    } catch (e) {
+      // Der Auftrag liegt womöglich schon bei der Bank.
+      return { state: 'unklar', message: `${UNCLEAR} ${e instanceof Error ? e.message : ''}`.trim() };
+    } finally {
+      await keep().catch(() => undefined);
+    }
+  }
+
+  /** Fragt den Nutzer, was die Bank gerade braucht. Ohne Ergebnis wird die Überweisung abgebrochen. */
+  private async nextStep(client: FintsClient, bank: string, payee: string, r: TransferResponse, round: number, session: BankSession): Promise<(() => Promise<TransferResponse>) | undefined> {
+    if (session.signal.aborted || round >= TRANSFER_ROUNDS) return undefined;
+    if (r.requiresVopConfirmation) {
+      // Eine Übereinstimmung braucht keine Entscheidung. Alles andere entscheidet der Nutzer.
+      if (r.vop?.result !== 'match') {
+        const answer = await session.ask({ kind: 'entscheidung', title: `${bank}: Empfänger prüfen`, text: payeeWarning(payee, r.vop), options: [{ value: 'senden', label: 'Trotzdem senden' }, { value: 'nein', label: 'Nicht senden' }] });
+        if (answer !== 'senden') return undefined;
+      }
+      return () => client.confirmTransfer(r.transferId);
+    }
+    const reference = r.tanReference;
+    if (!reference) return undefined;
+    const method = client.config.selectedTanMethod;
+    const text = clean(r.tanChallenge) || undefined;
+    if (method?.isDecoupled) {
+      await session.ask({ kind: 'freigabe', title: `${bank}: Überweisung freigeben`, text: round && !text ? 'Die Bank hat noch keine Freigabe gesehen. Gib die Überweisung in der App deiner Bank frei und bestätige dann erneut.' : text ?? 'Gib die Überweisung in der App deiner Bank frei.' });
+      return () => client.transferWithTan(reference);
+    }
+    const image = r.tanPhoto && `data:${r.tanPhoto.mimeType};base64,${Buffer.from(r.tanPhoto.image).toString('base64')}`;
+    const tan = (await session.ask({ kind: 'tan', title: `${bank}: TAN für die Überweisung`, text: text ?? (method ? `Verfahren: ${method.name}` : undefined), image })).trim();
+    return tan ? () => client.transferWithTan(reference, tan) : undefined;
   }
 
   async disconnect(connectionId: string): Promise<void> {
     await this.save(this.connections.filter((c) => c.id !== connectionId));
   }
+}
+
+const UNCLEAR = 'Die Bank hat die Überweisung womöglich ausgeführt. Prüfe die Umsätze des Kontos, bevor du sie noch einmal sendest.';
+const FIELDS: Record<string, string> = { name: 'Name des Empfängers', iban: 'IBAN', bic: 'BIC', amount: 'Betrag', purpose: 'Verwendungszweck', endToEndId: 'Referenz', debtorName: 'Name des Kontoinhabers' };
+
+function toOutcome(r: TransferResponse): PaymentOutcome {
+  if (r.success) return { state: 'fertig', pending: false };
+  const errors = [...new Set(r.bankAnswers.filter((a) => a.code >= 9000).map((a) => `${clean(a.text)} (${a.code})`))];
+  const why = errors.length ? `Die Bank meldet: ${errors.join(' ')}` : `Grund laut Protokoll: ${r.failureReason}`;
+  return r.outcomeUncertain ? { state: 'unklar', message: `${UNCLEAR} ${why}` } : { state: 'fehler', message: why };
+}
+
+type Vop = NonNullable<TransferResponse['vop']>;
+
+/** Was der Nutzer sehen muss, bevor er trotz abweichendem Namen sendet. Die Hinweise der Bank gehören vollständig dazu. */
+export function payeeWarning(payee: string, vop?: Vop): string {
+  const plain = (text: string) => text.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').split('\n').map(clean).filter(Boolean);
+  const lines =
+    vop?.result === 'closeMatch' ? [`Der Name „${payee}“ passt nicht genau zu dieser IBAN.${vop.suggestedName ? ` Bei der Bank des Empfängers lautet das Konto auf „${clean(vop.suggestedName)}“.` : ''}`]
+    : vop?.result === 'noMatch' ? [`Der Name „${payee}“ passt nicht zu dem Konto mit dieser IBAN.`]
+    : [`Die Bank konnte nicht prüfen, ob der Name „${payee}“ zu dieser IBAN gehört.${vop?.notApplicableReason ? ` ${clean(vop.notApplicableReason)}` : ''}`];
+  for (const line of vop?.paymentStatusReport?.groupReasons ?? []) lines.push(...plain(line.replace(/^[A-Z]{4} /, '')));
+  if (vop?.notice) lines.push(...plain(vop.notice));
+  lines.push('Sendest du trotzdem, kann das Geld bei jemand anderem ankommen. Deine Bank haftet dann nicht dafür.');
+  return [...new Set(lines)].join('\n');
 }
 
 interface CardResponse { balance?: { balance: number }; statements: { transactionDate: Date; valueDate: Date; amount: number; currency: string; purpose: string; remoteName?: string; reference?: string }[] }

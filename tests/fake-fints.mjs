@@ -1,8 +1,9 @@
 /**
  * Nachgestellte Bank für FinTS: ersetzt die Verbindung, nicht das Protokoll. Ersetzt keinen Test gegen eine echte Bank.
+ * Überweisungen: „Max Mustermann“ passt zur IBAN, andere Namen mit „Mustermann“ passen fast, „Verloren“ wird ausgeführt, aber die Antwort geht verloren, alles andere passt nicht.
  * PIN 12345. Verfahren 921 gibt in der App frei (beim ersten Nachfragen noch nicht), Verfahren 910 will die TAN 111111.
  */
-export const state = { calls: [], logins: 0 };
+export const state = { calls: [], logins: 0, transfers: [] };
 
 const METHODS = [
   { id: 921, name: 'App-Freigabe', version: 6, isDecoupled: true, activeTanMediaCount: 0, activeTanMedia: [], tanMediaRequirement: 0 },
@@ -24,7 +25,9 @@ export function client(real) {
   const info = real.bankingInformation;
   const pending = new Map();
   let asked = 0;
-  const log = (name, extra) => state.calls.push({ name, ...extra });
+  let transfer;
+  const challenge = () => ({ ...transfer.base, requiresTan: true, tanReference: 'ueb1', tanChallenge: method.isDecoupled ? 'Bitte gib die Überweisung in der Testbank-App frei.' : 'Gib die TAN für die Überweisung ein.' });
+  const log = (name, extra) => state.calls.push({ ...extra, name });
   const gate = () => (real.pin === '12345' ? undefined : fail(9942, 'PIN falsch. Zugang nicht gesperrt.'));
   /** Verlangt einmal je Sitzung eine Freigabe und liefert danach das Ergebnis. */
   const withTan = (result, needed) => {
@@ -50,7 +53,7 @@ export function client(real) {
       state.logins++;
       const refused = gate();
       if (refused) return refused;
-      info.bpd = { version: 1, bankId: real.bankId, countryCode: 280, url: real.bankingUrl, bankName: 'Testbank', supportedTanMethods: METHODS, availableTanMethodIds: METHODS.map((m) => m.id), allowedTransactions: [] };
+      info.bpd = { transfers: true, version: 1, bankId: real.bankId, countryCode: 280, url: real.bankingUrl, bankName: 'Testbank', supportedTanMethods: METHODS, availableTanMethodIds: METHODS.map((m) => m.id), allowedTransactions: [] };
       if (!method) return ok;
       return withTan({ ...ok, bankingInformation: Object.assign(info, { systemId: 'sys-1', upd: { version: 1, usage: 0, bankAccounts: ACCOUNTS } }) }, true);
     },
@@ -59,6 +62,34 @@ export function client(real) {
     canGetAccountStatements: (a) => kind(a) === 'CheckingAccount',
     canGetPortfolio: (a) => kind(a) === 'SecuritiesAccount',
     canGetCreditCardStatements: (a) => kind(a) === 'CreditCardAccount',
+    canTransfer: (a) => !!a && kind(a) === 'CheckingAccount' && !!a.iban && !!info.bpd?.transfers && !!method,
+    transfer: async (a, t) => {
+      log('transfer', { account: a.accountNumber, payee: t.name, iban: t.iban, amount: t.amount, purpose: t.purpose, endToEndId: t.endToEndId });
+      const refused = gate();
+      const base = { ...ok, requiresVopConfirmation: false, transferId: `t${state.calls.length}`, endToEndId: t.endToEndId, outcomeUncertain: false, retrySafe: false };
+      if (refused) return { ...base, ...refused, failureReason: 'rejected', retrySafe: true };
+      const vop = t.name === 'Max Mustermann' || t.name === 'Verloren' ? { result: 'match', noticeStructured: false, reasons: [] }
+        : /Mustermann/.test(t.name) ? { result: 'closeMatch', suggestedName: 'Max Mustermann', notice: 'Hinweis der Testbank:<br>Bei Abweichungen haftet die Bank nicht.', noticeStructured: true, reasons: [] }
+        : { result: 'noMatch', notice: 'Hinweis der Testbank: Bei Abweichungen haftet die Bank nicht.', noticeStructured: false, reasons: [] };
+      transfer = { base: { ...base, vop }, order: { ...t, account: a.accountNumber }, asked: 0 };
+      return vop.result === 'match' ? challenge() : { ...transfer.base, requiresVopConfirmation: true };
+    },
+    confirmTransfer: async (id) => {
+      log('confirm', { id });
+      return challenge();
+    },
+    transferWithTan: async (ref, tan) => {
+      log('transferTan', { ref, tan });
+      if (method.isDecoupled && ++transfer.asked < 2) return { ...challenge(), tanChallenge: undefined };
+      if (!method.isDecoupled && tan !== '111111') return { ...transfer.base, success: false, bankAnswers: [{ code: 9941, text: 'TAN falsch.' }], failureReason: 'rejected', retrySafe: true };
+      state.transfers.push(transfer.order);
+      if (transfer.order.name === 'Verloren') return { ...transfer.base, success: false, failureReason: 'the answer to the order got lost', outcomeUncertain: true };
+      return { ...transfer.base, bankAnswers: [{ code: 20, text: 'Auftrag ausgeführt.' }] };
+    },
+    cancelTransfer: async (id) => {
+      log('cancel', { id });
+      return { ...transfer.base, success: false, failureReason: 'cancelled', retrySafe: true };
+    },
     getAccountBalance: async (a) => {
       log('balance', { account: a.accountNumber, url: real.bankingUrl });
       return gate() ?? (a.accountNumber === '1004' ? fail(9010, 'Konto für diesen Zugang nicht freigeschaltet.') : { ...ok, balance: { date: day(0), currency: 'EUR', balance: 1234.56, creditLimit: 500 } });
@@ -70,6 +101,7 @@ export function client(real) {
         { entryDate: day(2), valueDate: day(2), amount: -42.5, remoteName: 'Bäckerei  Krume', purpose: 'Danke für\nIhren Einkauf', remoteAccountNumber: 'DE89370400440532013000', bookingText: 'Lastschrift', e2eReference: 'NOTPROVIDED' },
         { entryDate: day(2), valueDate: day(2), amount: -42.5, remoteName: 'Bäckerei  Krume', purpose: 'Danke für\nIhren Einkauf', remoteAccountNumber: 'DE89370400440532013000', bookingText: 'Lastschrift', e2eReference: 'NOTPROVIDED' },
         { entryDate: day(1), valueDate: day(1), amount: 2500, remoteName: 'Arbeitgeber GmbH', purpose: 'Gehalt', bookingText: 'Gutschrift' },
+        ...state.transfers.filter((t) => t.account === a.accountNumber).map((t) => ({ entryDate: day(0), valueDate: day(0), amount: -t.amount, remoteName: t.name, purpose: t.purpose ?? '', remoteAccountNumber: t.iban, bookingText: 'Überweisung', e2eReference: t.endToEndId })),
       ].filter((t) => !from || t.entryDate >= from);
       // Wie bei echten Banken: Ältere Umsätze gibt es nur mit Freigabe.
       return gate() ?? withTan({ ...ok, statements: [{ transactions }] }, !from || from < day(90));

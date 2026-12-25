@@ -120,21 +120,28 @@ export function Shell() {
 
 function Question({ question }: { question: BankQuestion }) {
   const { attempt } = useStore();
-  const [value, setValue] = useState(question.options?.[0]?.value ?? '');
+  const [value, setValue] = useState(question.kind === 'entscheidung' ? '' : question.options?.[0]?.value ?? '');
   const typed = question.kind === 'pin' || question.kind === 'tan';
   return (
     <Dialog title={question.title} onClose={() => void api.cancelBank()}>
-      <form onSubmit={(e) => { e.preventDefault(); void attempt(() => api.answerBank(value)); }}>
-        {question.text && <p>{question.text}</p>}
+      <form onSubmit={(e) => { e.preventDefault(); if (question.kind !== 'entscheidung') void attempt(() => api.answerBank(value)); }}>
+        {question.text?.split('\n').map((line, i) => <p key={i}>{line}</p>)}
         {question.image && <img className="tan-image" src={question.image} alt="Bild der Bank für die TAN" />}
         {typed && <Field label={question.kind === 'pin' ? 'PIN' : 'TAN'}><input autoFocus type={question.kind === 'pin' ? 'password' : 'text'} autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} /></Field>}
-        {question.options && (
+        {question.options && question.kind !== 'entscheidung' && (
           <Field label="Auswahl"><select autoFocus value={value} onChange={(e) => setValue(e.target.value)}>{question.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></Field>
         )}
-        <footer>
-          <button type="button" onClick={() => void api.cancelBank()}>Abbrechen</button>
-          <button className="primary" disabled={typed && !value.trim()}>{question.kind === 'freigabe' ? 'Ich habe freigegeben' : 'Weiter'}</button>
-        </footer>
+        {question.kind === 'entscheidung' ? (
+          <footer>
+            <button type="button" className="danger" onClick={() => void attempt(() => api.answerBank(question.options![0]!.value))}>{question.options![0]!.label}</button>
+            <button type="button" className="primary" autoFocus onClick={() => void attempt(() => api.answerBank(question.options![1]!.value))}>{question.options![1]!.label}</button>
+          </footer>
+        ) : (
+          <footer>
+            <button type="button" onClick={() => void api.cancelBank()}>Abbrechen</button>
+            <button className="primary" disabled={typed && !value.trim()}>{question.kind === 'freigabe' ? 'Ich habe freigegeben' : 'Weiter'}</button>
+          </footer>
+        )}
       </form>
     </Dialog>
   );

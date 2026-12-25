@@ -358,7 +358,7 @@ const handlers: Handlers = {
     if (source.kind === 'demo') {
       return apply({ type: 'payment/save', payment: { ...payment, status: 'gesendet', message: 'Demo: Dieser Auftrag ging an keine Bank.' } });
     }
-    if (source.kind !== 'bank' || source.provider !== 'enablebanking') return;
+    if (source.kind !== 'bank') return;
     await withBank('senden', async (s) => {
       const v = opened();
       let current: Payment = payment;
@@ -369,14 +369,23 @@ const handlers: Handlers = {
         await v.save();
         if (vault === v) send('data', v.contents.data);
       };
-      const result = await access().submit(payment, iban!, source.connectionId, s, (remoteId) => store({ ...payment, status: 'freigabe', remoteId, message: undefined }));
+      const result = await (source.provider === 'fints' ? fints() : access()).submit(payment, iban!, source.connectionId, s, (remoteId) => store({ ...payment, status: 'freigabe', remoteId, message: undefined }));
       if (vault === v) await store(settle(current, result));
     });
   },
   checkPayment: async (id) => {
     const p = findPayment(id);
     if (p.status !== 'unklar' || !p.remoteId) throw new Error('Für diesen Auftrag gibt es nichts zu prüfen.');
-    await apply({ type: 'payment/save', payment: settle(p, await access().paymentStatus(p.remoteId)) });
+    const source = getData().accounts.find((a) => a.id === p.accountId)?.source;
+    if (source?.kind !== 'bank' || source.provider !== 'fints') return apply({ type: 'payment/save', payment: settle(p, await access().paymentStatus(p.remoteId)) });
+    // FinTS kennt keine Statusabfrage. Die Referenz steht aber im Umsatz, sobald die Bank gebucht hat.
+    await withBank('abrufen', async (s) => {
+      const problems = await pull(s, { provider: 'fints', id: source.connectionId });
+      const booked = getData().transactions.some((t) => t.accountId === p.accountId && t.endToEndId === p.remoteId);
+      await apply({ type: 'payment/save', payment: booked ? { ...p, status: 'gesendet', pending: false, message: undefined }
+        : { ...p, message: 'In den Umsätzen steht die Überweisung noch nicht. Das heißt nicht, dass sie nicht ausgeführt wurde: Manche Banken buchen erst am nächsten Werktag. Sieh im Zweifel in der App deiner Bank nach.' } });
+      return problems;
+    });
   },
   updateQuotes: () => {
     const v = opened();

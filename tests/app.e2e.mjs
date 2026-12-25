@@ -359,6 +359,49 @@ try {
     await shot(p, '23-fints-depot');
     await nav.getByRole('button', { name: 'Umsätze abrufen' }).click();
     await p.getByText('Umsätze abgerufen').waitFor();
+  });
+  await step('Überweisung über FinTS: Empfängerprüfung, Freigabe, unklares Ergebnis', async () => {
+    const fill = async (name, amount) => {
+      await nav.getByRole('button', { name: 'Zahlungen' }).click();
+      await p.getByRole('button', { name: 'Überweisung', exact: true }).click();
+      const from = p.getByLabel('Von Konto');
+      await from.selectOption(await from.locator('option', { hasText: 'Testgiro' }).getAttribute('value'));
+      await p.getByLabel('Name', { exact: true }).fill(name);
+      await p.getByLabel('Betrag', { exact: true }).fill(amount);
+      await p.getByLabel('IBAN', { exact: true }).fill('DE89370400440532013000');
+      await p.getByRole('button', { name: new RegExp(`${amount}.*senden`) }).click();
+    };
+    const approve = async () => {
+      await p.getByText('Bitte gib die Überweisung in der Testbank-App frei.').waitFor();
+      await p.getByRole('button', { name: 'Ich habe freigegeben' }).click();
+      await p.getByText(/noch keine Freigabe gesehen\. Gib die Überweisung/).waitFor();
+      await p.getByRole('button', { name: 'Ich habe freigegeben' }).click();
+    };
+    const sent = () => p.getByRole('table').getByRole('row');
+    // Der Name weicht ab: Die App zeigt, was die Bank sagt, und sendet erst nach ausdrücklicher Entscheidung.
+    await fill('M. Mustermann', '12,34');
+    await p.getByRole('heading', { name: 'DKB: Empfänger prüfen' }).waitFor();
+    await p.getByText(/lautet das Konto auf „Max Mustermann“/).waitFor();
+    await p.getByText('Bei Abweichungen haftet die Bank nicht.').waitFor();
+    await shot(p, '24-fints-empfaenger');
+    await p.getByRole('button', { name: 'Nicht senden' }).click();
+    await p.getByText(/Abgelehnt\. Nicht gesendet/).waitFor();
+    await p.getByRole('button', { name: 'Senden', exact: true }).click();
+    await p.getByRole('button', { name: 'Trotzdem senden' }).click();
+    await approve();
+    await sent().filter({ hasText: 'M. Mustermann' }).filter({ hasText: 'Ausgeführt' }).waitFor();
+    // Die Antwort der Bank geht verloren: Der Auftrag lässt sich nicht noch einmal senden, bis er in den Umsätzen gefunden ist.
+    await fill('Verloren', '5,00');
+    await approve();
+    await p.getByText(/Ergebnis unklar\. Die Bank hat die Überweisung womöglich ausgeführt/).waitFor();
+    assert.equal(await p.getByRole('button', { name: 'Senden', exact: true }).count(), 0);
+    await shot(p, '25-fints-unklar');
+    await p.getByRole('button', { name: 'Status prüfen' }).click();
+    await sent().filter({ hasText: 'Verloren' }).filter({ hasText: 'Ausgeführt' }).waitFor();
+    await nav.getByRole('button', { name: /^Testgiro/ }).click();
+    await p.getByText('M. Mustermann').first().waitFor();
+  });
+  await step('Direkt verbundene Bank trennen', async () => {
     await p.getByRole('button', { name: 'Konto bearbeiten' }).click();
     await p.getByRole('button', { name: 'Bank trennen' }).click();
     await p.getByRole('button', { name: 'Alle 3 Konten dieser Bank entfernen' }).click();
