@@ -198,6 +198,28 @@ export interface Statement {
   size: number;
 }
 
+/** Eine Rückzahlung. Mit `txId` gehört sie zu einem eingegangenen Umsatz, ohne kam sie bar. */
+export interface LoanRepayment {
+  id: string;
+  date: string;
+  amount: number;
+  txId?: string;
+  note?: string;
+}
+
+/** Geld, das der Nutzer einer Person geliehen hat. */
+export interface Loan {
+  id: string;
+  person: string;
+  amount: number;
+  date: string;
+  /** Prozent im Jahr. Fehlt die Angabe, ist das Darlehen zinslos. */
+  interestRate?: number;
+  dueDate?: string;
+  note?: string;
+  repayments: LoanRepayment[];
+}
+
 export interface Settings {
   autoLockMinutes: number;
   syncOnOpen: boolean;
@@ -225,6 +247,7 @@ export interface Data {
   statements: Statement[];
   /** Entscheidungen des Nutzers, ob eine regelmäßige Abbuchung ein Abo ist, je Kennung aus der Erkennung. */
   subscriptionMarks: Record<string, 'abo' | 'kein'>;
+  loans: Loan[];
   settings: Settings;
   lastSync?: string;
 }

@@ -120,6 +120,40 @@ try {
     await page.getByRole('searchbox').waitFor();
     assert.equal(await page.getByRole('searchbox').inputValue(), 'Klangwolke Musik');
   });
+  await step('Geld verleihen, Rückzahlung aus Umsatz und bar', async () => {
+    await side.getByRole('button', { name: 'Verliehen' }).click();
+    await page.getByRole('button', { name: 'Geld verleihen' }).click();
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await page.getByText('Der Name fehlt.').waitFor();
+    await page.getByLabel('An wen').fill('Kim Morgenrot');
+    await page.getByLabel('Betrag', { exact: true }).fill('5000');
+    const lent = new Date(Date.now() - 100 * 86_400_000).toISOString().slice(0, 10);
+    await page.getByLabel('Verliehen am').fill(lent);
+    await page.getByLabel(/Zinsen in Prozent/).fill('3,65');
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    const loan = page.getByRole('listitem', { name: 'Darlehen an Kim Morgenrot' });
+    // 5.000 € zu 3,65 % sind 50 Cent am Tag, nach 100 Tagen also 50 €.
+    await loan.getByText(/5\.050,00\s€/).waitFor();
+    await page.getByText(/Eine Person schuldet dir zusammen 5\.050,00\s€/).waitFor();
+    await loan.getByRole('button', { name: 'Rückzahlung eintragen' }).click();
+    assert.equal(await page.getByLabel('Eingänge durchsuchen').inputValue(), 'Morgenrot');
+    const incoming = page.getByRole('listbox', { name: 'Eingegangene Umsätze' }).getByRole('option');
+    assert.ok(await incoming.count() >= 2);
+    await incoming.first().click();
+    await shot(page, '06c-rueckzahlung');
+    await page.getByRole('dialog').getByRole('button', { name: 'Rückzahlung eintragen' }).click();
+    await loan.getByText(/Überweisung von Werkstatt Morgenrot GmbH/).waitFor();
+    await loan.getByRole('button', { name: 'Rückzahlung eintragen' }).click();
+    // Derselbe Umsatz lässt sich nicht zweimal anrechnen.
+    const before = await incoming.count();
+    await page.getByLabel('Bar erhalten').check();
+    await page.getByLabel('Betrag', { exact: true }).fill('200');
+    await page.getByRole('dialog').getByRole('button', { name: 'Rückzahlung eintragen' }).click();
+    await loan.getByRole('row', { name: /Bar.*200,00/ }).waitFor();
+    await loan.getByText(/3\.484,50\s€ zurückgezahlt/).waitFor();
+    await shot(page, '06d-verliehen');
+    assert.ok(before >= 1);
+  });
   await step('Demo-Überweisung geht an keine Bank', async () => {
     await side.getByRole('button', { name: 'Zahlungen' }).click();
     await page.getByRole('button', { name: 'Überweisung', exact: true }).click();

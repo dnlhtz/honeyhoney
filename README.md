@@ -78,3 +78,7 @@ Die Symbole in der Oberfläche sind [Material Symbols](https://fonts.google.com/
 ### Abos
 
 Der Bereich „Abos“ zeigt, was regelmäßig abgebucht wird und noch läuft, mit Rhythmus, nächstem erwarteten Termin und Kosten im Jahr. Erkannt wird ein Empfänger, der dreimal im gleichen Rhythmus abgebucht hat (jährlich reichen zwei Abbuchungen mit gleichem Betrag). Als Abo zählt, was nach Anbieter, Verwendungszweck oder Kategorie danach aussieht. Alles andere steht als feste Kosten darunter und lässt sich von Hand umordnen. Die Erkennung läuft in `src/core/subscriptions.ts` und schätzt nur: Ein neues Abo erscheint erst nach der dritten Abbuchung.
+
+### Verliehen
+
+Im Bereich „Verliehen“ steht, wem du Geld geliehen hast: Betrag, Datum, auf Wunsch Zinsen in Prozent im Jahr und ein Rückzahltermin. Eine Rückzahlung ist entweder ein eingegangener Umsatz, den du aus einer Liste wählst (jeder Umsatz zählt nur einmal), oder Bargeld, das sich zusätzlich in einem selbst geführten Konto buchen lässt. Zinsen laufen einfach und taggenau auf den offenen Betrag (Jahr mit 365 Tagen, kein Zinseszins), eine Rückzahlung tilgt zuerst die Zinsen. Die Rechnung steht in `src/core/loans.ts`.

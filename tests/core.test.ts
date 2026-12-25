@@ -6,6 +6,7 @@ import { addDays, addMonths, monthEnd, periodAt } from '../src/core/dates.ts';
 import { categorize, defaultCategories, matches } from '../src/core/categories.ts';
 import { search } from '../src/core/search.ts';
 import { balanceHistory, balanceOf, budgetState, categorySums, monthlyFlow } from '../src/core/reports.ts';
+import { loanProblems, loanState } from '../src/core/loans.ts';
 import { findSubscriptions } from '../src/core/subscriptions.ts';
 import { fillPlaceholders, findRecurring, paymentProblems, readPaymentText } from '../src/core/payments.ts';
 import { emptyData, reduce } from '../src/core/store.ts';
@@ -256,5 +257,43 @@ describe('Abos', () => {
     expect(findSubscriptions(data, '2026-06-20').map((s) => [s.name, s.kind, s.by])).toEqual([['Stadtwerke', 'abo', 'hand'], ['Netflix', 'fix', 'hand']]);
     data = reduce(data, { type: 'subscription/mark', key: netflix!.key });
     expect(data.subscriptionMarks).toEqual({ [power!.key]: 'abo' });
+  });
+});
+
+describe('Verliehenes Geld', () => {
+  const loan = { id: 'l', person: 'Kim', amount: 100_000, date: '2026-01-01', repayments: [] as { id: string; date: string; amount: number; txId?: string }[] };
+
+  it('rechnet zinslos den Rest aus und merkt, wenn alles zurück ist', () => {
+    expect(loanState(loan, '2026-06-01')).toEqual({ repaid: 0, interest: 0, owed: 100_000, over: 0, done: false });
+    const part = { ...loan, repayments: [{ id: 'r1', date: '2026-02-01', amount: 40_000 }, { id: 'r2', date: '2026-07-01', amount: 60_000 }] };
+    // Was nach dem Stichtag kommt, zählt noch nicht.
+    expect(loanState(part, '2026-06-01')).toMatchObject({ repaid: 40_000, owed: 60_000, done: false });
+    expect(loanState(part, '2026-07-01')).toMatchObject({ repaid: 100_000, owed: 0, done: true });
+    expect(loanState({ ...loan, repayments: [{ id: 'r', date: '2026-02-01', amount: 100_500 }] }, '2026-03-01')).toMatchObject({ owed: 0, over: 500, done: true });
+  });
+
+  it('rechnet Zinsen taggenau auf den offenen Betrag, Rückzahlungen tilgen zuerst die Zinsen', () => {
+    const paid = { ...loan, interestRate: 3.65 };
+    // 1.000 € zu 3,65 % sind 10 Cent am Tag.
+    expect(loanState(paid, '2026-01-11')).toMatchObject({ interest: 100, owed: 100_100 });
+    expect(loanState(paid, '2027-01-01')).toMatchObject({ interest: 3650, owed: 103_650 });
+    // Nach 100 Tagen kommen 500 €: 10 € Zinsen, 490 € Tilgung. Danach laufen 5,1 Cent am Tag.
+    const half = { ...paid, repayments: [{ id: 'r', date: '2026-04-11', amount: 50_000 }] };
+    expect(loanState(half, '2026-04-11')).toMatchObject({ repaid: 50_000, interest: 1000, owed: 51_000 });
+    expect(loanState(half, '2026-07-20')).toMatchObject({ interest: 1510, owed: 51_510 });
+    // Ist der Betrag getilgt, laufen keine Zinsen mehr.
+    const all = { ...paid, repayments: [{ id: 'r', date: '2026-04-11', amount: 101_000 }] };
+    expect(loanState(all, '2030-01-01')).toEqual({ repaid: 101_000, interest: 1000, owed: 0, over: 0, done: true });
+  });
+
+  it('prüft die Angaben und lässt einen Umsatz nur einmal als Rückzahlung zu', () => {
+    expect(loanProblems({ person: ' ', amount: 0, date: '', interestRate: 120, dueDate: undefined })).toHaveLength(4);
+    expect(loanProblems({ ...loan, dueDate: '2025-12-01' })).toEqual(['Die Rückzahlung kann nicht vor dem Verleihen fällig sein.']);
+    let data = reduce(emptyData(), { type: 'loan/save', loan: { ...loan, repayments: [{ id: 'r', date: '2026-02-01', amount: 100, txId: 't1' }] } });
+    expect(data.loans).toHaveLength(1);
+    data = reduce(data, { type: 'loan/save', loan: { ...loan, id: 'zwei', repayments: [{ id: 'r', date: '2026-02-01', amount: 100, txId: 't1' }] } });
+    data = reduce(data, { type: 'loan/save', loan: { ...loan, id: 'drei', amount: -5 } });
+    expect(data.loans.map((l) => l.id)).toEqual(['l']);
+    expect(reduce(data, { type: 'loan/delete', id: 'l' }).loans).toEqual([]);
   });
 });

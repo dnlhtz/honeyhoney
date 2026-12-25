@@ -1,10 +1,11 @@
-import type { Account, Budget, Category, Data, Holding, Payment, Quote, Rule, SecuritySymbol, Settings, Split, Statement, Template, Trade, Tx } from './types.ts';
+import type { Account, Budget, Category, Data, Holding, Loan, Payment, Quote, Rule, SecuritySymbol, Settings, Split, Statement, Template, Trade, Tx } from './types.ts';
 import { categorize, defaultCategories, withDescendants } from './categories.ts';
+import { loanProblems } from './loans.ts';
 
 export function emptyData(): Data {
   return {
     version: 1, accounts: [], transactions: [], categories: defaultCategories(), rules: [], budgets: [], payments: [],
-    templates: [], holdings: [], trades: [], quotes: [], symbols: [], statements: [], subscriptionMarks: {}, settings: { autoLockMinutes: 10, syncOnOpen: false },
+    templates: [], holdings: [], trades: [], quotes: [], symbols: [], statements: [], subscriptionMarks: {}, loans: [], settings: { autoLockMinutes: 10, syncOnOpen: false },
   };
 }
 
@@ -32,6 +33,8 @@ export type Action =
   | { type: 'rule/delete'; id: string }
   | { type: 'rule/order'; ids: string[] }
   | { type: 'budget/save'; budget: Budget }
+  | { type: 'loan/save'; loan: Loan }
+  | { type: 'loan/delete'; id: string }
   /** Ohne `mark` gilt wieder die Erkennung. */
   | { type: 'subscription/mark'; key: string; mark?: 'abo' | 'kein' }
   | { type: 'budget/delete'; id: string }
@@ -153,6 +156,14 @@ export function reduce(data: Data, action: Action): Data {
       const { [action.key]: _, ...rest } = data.subscriptionMarks;
       return { ...data, subscriptionMarks: action.mark ? { ...rest, [action.key]: action.mark } : rest };
     }
+    case 'loan/save': {
+      // Die Oberfläche prüft vorher und sagt, was fehlt. Hier kommt nur nichts Unstimmiges in den Tresor.
+      const taken = new Set(data.loans.filter((l) => l.id !== action.loan.id).flatMap((l) => l.repayments.map((r) => r.txId)));
+      const bad = loanProblems(action.loan).length > 0 || action.loan.repayments.some((r) => !Number.isInteger(r.amount) || r.amount <= 0 || (r.txId && taken.has(r.txId)));
+      if (bad) return data;
+      return { ...data, loans: put(data.loans, action.loan) };
+    }
+    case 'loan/delete': return { ...data, loans: data.loans.filter((l) => l.id !== action.id) };
     case 'budget/save': return { ...data, budgets: put(data.budgets, action.budget) };
     case 'budget/delete': return { ...data, budgets: drop(data.budgets, action.id) };
     case 'payment/save': return { ...data, payments: put(data.payments, action.payment) };
