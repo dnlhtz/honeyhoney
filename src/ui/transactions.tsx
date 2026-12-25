@@ -9,6 +9,7 @@ import { EXPORT_FORMATS, exportTransactions, type ExportFormat } from '../core/e
 import { api, newId, useStore } from './state.tsx';
 import { AmountInput, CategoryName, CategorySelect, ConfirmButton, Dialog, Empty, Field, Money } from './parts.tsx';
 import { RuleDialog } from './categories.tsx';
+import { Icon } from './icons.tsx';
 
 type Range = 'alles' | PeriodKind;
 
@@ -87,7 +88,7 @@ export function Transactions({ account, balance, initialQuery = '', onEdit, onPa
         <header className="head">
           <div>
             <h1>{account?.name ?? 'Alle Konten'}</h1>
-            {account && <button className="link" onClick={onEdit}>Konto bearbeiten</button>}
+            {account && <button className="link" onClick={onEdit}><Icon name="edit" />Konto bearbeiten</button>}
           </div>
           <strong className="balance"><Money cents={balance} currency={account?.currency} /></strong>
         </header>
@@ -99,10 +100,10 @@ export function Transactions({ account, balance, initialQuery = '', onEdit, onPa
           </select>
           {period && <Stepper label={period.label} onStep={(n) => { setOffset(offset + n); setDay(undefined); }} atEnd={offset >= 0} />}
           <span className="grow" />
-          {isManual && <button onClick={() => setEditing({ id: newId(), accountId: account.id, date: now, valueDate: now, amount: 0, currency: account.currency, name: '', purpose: '', done: false })}>Umsatz eintragen</button>}
+          {isManual && <button onClick={() => setEditing({ id: newId(), accountId: account.id, date: now, valueDate: now, amount: 0, currency: account.currency, name: '', purpose: '', done: false })}><Icon name="add" />Umsatz eintragen</button>}
           {account && account.source.kind !== 'demo' && (
             <>
-              <button onClick={() => fileInput.current?.click()}>Importieren</button>
+              <button onClick={() => fileInput.current?.click()}><Icon name="upload" />Importieren</button>
               <input ref={fileInput} type="file" hidden data-testid="import" accept=".csv,.xml,.sta,.mt940,.940,.txt,.ofx,.qfx,.qif" onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = '';
@@ -122,7 +123,7 @@ export function Transactions({ account, balance, initialQuery = '', onEdit, onPa
           </p>
         )}
         {shown.length ? <List rows={shown} selection={selection} onPick={pick} accounts={account ? undefined : data.accounts} />
-          : inAccount.length ? <Empty title="Nichts gefunden"><p>Zu dieser Suche und diesem Zeitraum gibt es keine Umsätze.</p><button onClick={() => { setQuery(''); setRange('alles'); setDay(undefined); }}>Filter zurücksetzen</button></Empty>
+          : inAccount.length ? <Empty title="Nichts gefunden"><p>Zu dieser Suche und diesem Zeitraum gibt es keine Umsätze.</p><button onClick={() => { setQuery(''); setRange('alles'); setDay(undefined); }}><Icon name="filter_alt_off" />Filter zurücksetzen</button></Empty>
           : <Empty title="Noch keine Umsätze">{isManual && <p>Trage den ersten Umsatz ein oder importiere eine Datei deiner Bank.</p>}</Empty>}
       </div>
       {selected.length === 1 && <Inspector key={selected[0]!.id} tx={selected[0]!} onPay={onPay} onEdit={() => setEditing(selected[0])} onClose={() => setSelection(new Set())} />}
@@ -258,23 +259,23 @@ function Inspector({ tx, onPay, onEdit, onClose }: { tx: Tx; onPay(draft: Paymen
   ] as const).filter(([, v]) => v);
   return (
     <aside className="inspector" aria-label="Umsatz im Detail">
-      <button className="quiet close" onClick={onClose} aria-label="Details schließen">×</button>
+      <button className="quiet close" onClick={onClose} aria-label="Details schließen"><Icon name="close" /></button>
       <h2>{tx.name || 'Ohne Namen'}</h2>
       <p className="figure"><Money cents={tx.amount} currency={tx.currency} tone /></p>
       <p className="purpose">{tx.purpose}</p>
       {tx.splits?.length ? (
         <div className="splits">
           {tx.splits.map((s) => <div key={s.id}><CategoryName id={s.categoryId} categories={categories} /><Money cents={s.amount} currency={tx.currency} />{s.note && <small>{s.note}</small>}</div>)}
-          <button onClick={() => setSplitting(true)}>Aufteilung ändern</button>
+          <button onClick={() => setSplitting(true)}><Icon name="edit" />Aufteilung ändern</button>
         </div>
       ) : (
         <>
-          <Field label="Kategorie" hint={tx.categoryBy === 'hand' ? <button className="link" onClick={() => void attempt(() => dispatch({ type: 'tx/auto', ids: [tx.id] }))}>Wieder automatisch zuordnen</button> : tx.categoryBy === 'regel' ? 'Automatisch zugeordnet' : undefined}>
+          <Field label="Kategorie" hint={tx.categoryBy === 'hand' ? <button className="link" onClick={() => void attempt(() => dispatch({ type: 'tx/auto', ids: [tx.id] }))}><Icon name="sync" />Wieder automatisch zuordnen</button> : tx.categoryBy === 'regel' ? 'Automatisch zugeordnet' : undefined}>
             <CategorySelect value={tx.categoryId} onChange={(categoryId) => void attempt(() => dispatch({ type: 'tx/category', ids: [tx.id], categoryId }))} />
           </Field>
           <div className="row">
-            <button onClick={() => setSplitting(true)}>Aufteilen</button>
-            <button onClick={() => setRule({ id: newId(), categoryId: tx.categoryId ?? data.categories[0]?.id ?? '', mode: 'alle', conditions: [{ field: tx.name ? 'name' : 'zweck', op: 'enthaelt', value: tx.name || tx.purpose.slice(0, 40) }] })}>Regel daraus machen</button>
+            <button onClick={() => setSplitting(true)}><Icon name="call_split" />Aufteilen</button>
+            <button onClick={() => setRule({ id: newId(), categoryId: tx.categoryId ?? data.categories[0]?.id ?? '', mode: 'alle', conditions: [{ field: tx.name ? 'name' : 'zweck', op: 'enthaelt', value: tx.name || tx.purpose.slice(0, 40) }] })}><Icon name="rule" />Regel daraus machen</button>
           </div>
         </>
       )}
@@ -286,8 +287,8 @@ function Inspector({ tx, onPay, onEdit, onClose }: { tx: Tx; onPay(draft: Paymen
         {tx.iban && <button onClick={() => onPay(paymentFromTx(tx))}>{tx.amount > 0 ? 'Zurücküberweisen' : 'Erneut überweisen'}</button>}
         {account.source.kind === 'manuell' && (
           <>
-            <button onClick={onEdit}>Bearbeiten</button>
-            <ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'tx/delete', ids: [tx.id] }))}>Löschen</ConfirmButton>
+            <button onClick={onEdit}><Icon name="edit" />Bearbeiten</button>
+            <ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'tx/delete', ids: [tx.id] }))}><Icon name="delete" />Löschen</ConfirmButton>
           </>
         )}
       </div>
@@ -304,7 +305,7 @@ function Many({ transactions, onClose }: { transactions: Tx[]; onClose(): void }
   const allDone = transactions.every((t) => t.done);
   return (
     <aside className="inspector" aria-label="Mehrere Umsätze">
-      <button className="quiet close" onClick={onClose} aria-label="Auswahl aufheben">×</button>
+      <button className="quiet close" onClick={onClose} aria-label="Auswahl aufheben"><Icon name="close" /></button>
       <h2>{transactions.length} Umsätze ausgewählt</h2>
       <p className="figure"><Money cents={transactions.reduce((s, t) => s + t.amount, 0)} tone /></p>
       <Field label="Kategorie für alle"><CategorySelect value={category} empty="Auswählen" onChange={(id) => { setCategory(id); if (id) void attempt(() => dispatch({ type: 'tx/category', ids, categoryId: id }), 'Kategorie gesetzt'); }} /></Field>
@@ -330,16 +331,16 @@ function SplitDialog({ tx, onClose }: { tx: Tx; onClose(): void }) {
           <CategorySelect value={r.categoryId} onChange={(categoryId) => change(r.id, { categoryId })} label={`Kategorie Teil ${i + 1}`} />
           <input aria-label={`Notiz Teil ${i + 1}`} placeholder="Notiz" value={r.note ?? ''} onChange={(e) => change(r.id, { note: e.target.value || undefined })} />
           <AmountInput aria-label={`Betrag Teil ${i + 1}`} value={r.amount} onChange={(amount) => change(r.id, { amount })} />
-          <button className="quiet" disabled={rows.length <= 2} aria-label={`Teil ${i + 1} entfernen`} onClick={() => setRows(rows.filter((x) => x.id !== r.id))}>×</button>
+          <button className="quiet" disabled={rows.length <= 2} aria-label={`Teil ${i + 1} entfernen`} onClick={() => setRows(rows.filter((x) => x.id !== r.id))}><Icon name="close" /></button>
         </div>
       ))}
       <div className="row">
-        <button onClick={() => setRows([...rows, { id: newId(), amount: rest > 0 ? rest : undefined }])}>Teil hinzufügen</button>
+        <button onClick={() => setRows([...rows, { id: newId(), amount: rest > 0 ? rest : undefined }])}><Icon name="add" />Teil hinzufügen</button>
         <span className={rest ? 'problem' : 'muted'}>{rest > 0 ? `Noch ${formatMoney(rest, tx.currency)} zu verteilen` : rest < 0 ? `${formatMoney(-rest, tx.currency)} zu viel` : 'Geht genau auf'}</span>
       </div>
       <footer>
-        {tx.splits?.length ? <button className="quiet" onClick={() => save(undefined)}>Aufteilung aufheben</button> : null}
-        <button className="primary" disabled={rest !== 0 || rows.some((r) => !r.amount)} onClick={() => save(rows.map((r) => ({ ...r, amount: r.amount! * sign })))}>Aufteilung speichern</button>
+        {tx.splits?.length ? <button className="quiet" onClick={() => save(undefined)}><Icon name="call_merge" />Aufteilung aufheben</button> : null}
+        <button className="primary" disabled={rest !== 0 || rows.some((r) => !r.amount)} onClick={() => save(rows.map((r) => ({ ...r, amount: r.amount! * sign })))}><Icon name="check" />Aufteilung speichern</button>
       </footer>
     </Dialog>
   );
@@ -367,7 +368,7 @@ function TxDialog({ tx, onClose }: { tx: Tx; onClose(): void }) {
         <Field label="Name"><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
         <Field label="Verwendungszweck"><input value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value })} /></Field>
         <Field label="Datum"><input type="date" required value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} /></Field>
-        <footer><button className="primary" disabled={!amount || !draft.date}>Speichern</button></footer>
+        <footer><button className="primary" disabled={!amount || !draft.date}><Icon name="check" />Speichern</button></footer>
       </form>
     </Dialog>
   );

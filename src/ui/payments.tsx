@@ -5,7 +5,10 @@ import { today } from '../core/dates.ts';
 import { FREQUENCIES, fillPlaceholders, paymentProblems, paymentTotal, readPaymentText } from '../core/payments.ts';
 import { api, newId, useStore } from './state.tsx';
 import { AmountInput, ConfirmButton, Dialog, Field, Money } from './parts.tsx';
+import { Icon, type IconName } from './icons.tsx';
 
+const KIND_ICONS: Record<PaymentKind, IconName> = { ueberweisung: 'send', dauerauftrag: 'event_repeat', lastschrift: 'request_quote' };
+const STATUS_ICONS: Record<PaymentStatus, IconName> = { entwurf: 'outbox', freigabe: 'schedule', gesendet: 'check_circle', fehler: 'error', unklar: 'help' };
 const KINDS: Record<PaymentKind, string> = { ueberweisung: 'Überweisung', dauerauftrag: 'Dauerauftrag', lastschrift: 'Lastschrift' };
 const STATUS: Record<PaymentStatus, string> = { entwurf: 'Bereit zum Senden', freigabe: 'Wartet auf Freigabe', gesendet: 'Gesendet', fehler: 'Abgelehnt', unklar: 'Ergebnis unklar' };
 
@@ -30,7 +33,7 @@ export function Payments({ draft }: { draft?: PaymentFields }) {
       <header className="head">
         <h1>Zahlungen</h1>
         <div className="row">
-          {(Object.keys(KINDS) as PaymentKind[]).map((k) => <button key={k} className={k === 'ueberweisung' ? 'primary' : undefined} disabled={!payers.length} onClick={() => create(k)}>{KINDS[k]}</button>)}
+          {(Object.keys(KINDS) as PaymentKind[]).map((k) => <button key={k} className={k === 'ueberweisung' ? 'primary' : undefined} disabled={!payers.length} onClick={() => create(k)}><Icon name={KIND_ICONS[k]} />{KINDS[k]}</button>)}
         </div>
       </header>
       {!payers.length && <p className="muted">Zum Senden brauchst du ein verbundenes Bankkonto.</p>}
@@ -43,21 +46,21 @@ export function Payments({ draft }: { draft?: PaymentFields }) {
               <div className="who">
                 <strong>{p.orders.length === 1 ? p.orders[0]!.name : `${p.orders.length} Empfänger`}</strong>
                 <small>{KINDS[p.kind]}{p.instant ? ' in Echtzeit' : ''} von {names.get(p.accountId)}{p.date ? `, ${p.kind === 'dauerauftrag' ? `${FREQUENCIES[p.frequency!]} ab` : 'am'} ${formatDate(p.date)}` : ''}</small>
-                {(p.status !== 'entwurf' || p.message) && <small className="state">{p.status !== 'entwurf' && `${STATUS[p.status]}. `}{p.message}</small>}
+                {(p.status !== 'entwurf' || p.message) && <small className="state">{p.status !== 'entwurf' && <Icon name={STATUS_ICONS[p.status]} />}{p.status !== 'entwurf' && `${STATUS[p.status]}. `}{p.message}</small>}
               </div>
               <Money cents={paymentTotal(p)} />
               <div className="row">
                 {(p.status === 'entwurf' || p.status === 'fehler') && (
                   <>
-                    <ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'payment/delete', id: p.id }))}>Löschen</ConfirmButton>
-                    <button onClick={() => setEditing(p)}>Bearbeiten</button>
-                    <button className="primary" disabled={!!bank.busy} onClick={() => void attempt(() => api.send(p.id))}>Senden</button>
+                    <ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'payment/delete', id: p.id }))}><Icon name="delete" />Löschen</ConfirmButton>
+                    <button onClick={() => setEditing(p)}><Icon name="edit" />Bearbeiten</button>
+                    <button className="primary" disabled={!!bank.busy} onClick={() => void attempt(() => api.send(p.id))}><Icon name="send" />Senden</button>
                   </>
                 )}
                 {p.status === 'unklar' && (
                   <>
-                    <ConfirmButton confirm="Aus der Liste entfernen" onConfirm={() => void attempt(() => dispatch({ type: 'payment/delete', id: p.id }))}>Entfernen</ConfirmButton>
-                    <button className="primary" onClick={() => void attempt(() => api.checkPayment(p.id))}>Status prüfen</button>
+                    <ConfirmButton confirm="Aus der Liste entfernen" onConfirm={() => void attempt(() => dispatch({ type: 'payment/delete', id: p.id }))}><Icon name="delete" />Entfernen</ConfirmButton>
+                    <button className="primary" onClick={() => void attempt(() => api.checkPayment(p.id))}><Icon name="manage_search" />Status prüfen</button>
                   </>
                 )}
               </div>
@@ -74,9 +77,9 @@ export function Payments({ draft }: { draft?: PaymentFields }) {
               <div className="who"><strong>{t.title}</strong><small>{t.orders.map((o) => o.name).join(', ')}</small></div>
               <Money cents={paymentTotal(t)} />
               <div className="row">
-                <ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'template/delete', id: t.id }))}>Löschen</ConfirmButton>
-                <button onClick={() => setTemplate(t)}>Bearbeiten</button>
-                <button onClick={() => fromTemplate(t)}>Verwenden</button>
+                <ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'template/delete', id: t.id }))}><Icon name="delete" />Löschen</ConfirmButton>
+                <button onClick={() => setTemplate(t)}><Icon name="edit" />Bearbeiten</button>
+                <button onClick={() => fromTemplate(t)}><Icon name="content_copy" />Verwenden</button>
               </div>
             </li>
           ))}
@@ -213,7 +216,7 @@ function PaymentDialog({ initial, template, onClose }: { initial: Draft; templat
         </span>
         {!template && (
           <>
-            <button onClick={() => save(false)}>In den Ausgang</button>
+            <button onClick={() => save(false)}><Icon name="outbox" />In den Ausgang</button>
             <button className="primary" onClick={() => save(true)}>{formatMoney(paymentTotal(p))} senden</button>
           </>
         )}

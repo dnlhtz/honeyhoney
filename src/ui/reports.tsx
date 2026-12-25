@@ -8,6 +8,7 @@ import { useStore } from './state.tsx';
 import { Empty, Money, seriesColor } from './parts.tsx';
 import { BalanceChart, FlowChart } from './charts.tsx';
 import { Stepper } from './transactions.tsx';
+import { Icon } from './icons.tsx';
 
 const RHYTHM: Record<number, string> = { 1: 'monatlich', 2: 'alle zwei Monate', 3: 'vierteljährlich', 6: 'halbjährlich', 12: 'jährlich' };
 
@@ -79,7 +80,7 @@ export function Reports({ onOpen }: { onOpen(query: string): void }) {
                   {open === id && (
                     <div className="children">
                       {r.children.map((c) => <div key={c.category.id}><span>{c.category.name}</span><Money cents={c.amount} /></div>)}
-                      <button className="link" onClick={() => onOpen(`kategorie:"${r.category?.name ?? 'keine'}"`)}>Umsätze ansehen</button>
+                      <button className="link" onClick={() => onOpen(`kategorie:"${r.category?.name ?? 'keine'}"`)}><Icon name="list" />Umsätze ansehen</button>
                     </div>
                   )}
                 </li>

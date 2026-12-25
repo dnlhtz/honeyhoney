@@ -4,6 +4,7 @@ import type { Bank } from '../bank/provider.ts';
 import { formatIban, isValidIban, normalizeIban } from '../core/format.ts';
 import { api, newId, useStore } from './state.tsx';
 import { AmountInput, ConfirmButton, Dialog, Field } from './parts.tsx';
+import { Icon } from './icons.tsx';
 
 const TYPES: Record<AccountType, string> = {
   giro: 'Girokonto', spar: 'Sparkonto', kreditkarte: 'Kreditkarte', depot: 'Depot', darlehen: 'Darlehen', bar: 'Bargeld', sonstige: 'Sonstiges',
@@ -60,12 +61,12 @@ export function AccountDialog({ account, onClose }: { account: Account; onClose(
         {wrong && <p className="problem">{wrong}</p>}
         <footer>
           {source.kind === 'manuell' && (
-            <ConfirmButton confirm="Konto und Umsätze löschen" onConfirm={() => void attempt(() => dispatch({ type: 'account/delete', id: account.id })).then((ok) => ok && onClose())}>Konto löschen</ConfirmButton>
+            <ConfirmButton confirm="Konto und Umsätze löschen" onConfirm={() => void attempt(() => dispatch({ type: 'account/delete', id: account.id })).then((ok) => ok && onClose())}><Icon name="delete" />Konto löschen</ConfirmButton>
           )}
           {source.kind === 'bank' && (
-            <ConfirmButton confirm={`${siblings.length === 1 ? 'Dieses Konto' : `Alle ${siblings.length} Konten dieser Bank`} entfernen`} onConfirm={() => void attempt(() => api.removeConnection(account.id)).then((ok) => ok && onClose())}>Bank trennen</ConfirmButton>
+            <ConfirmButton confirm={`${siblings.length === 1 ? 'Dieses Konto' : `Alle ${siblings.length} Konten dieser Bank`} entfernen`} onConfirm={() => void attempt(() => api.removeConnection(account.id)).then((ok) => ok && onClose())}><Icon name="link_off" />Bank trennen</ConfirmButton>
           )}
-          <button className="primary" disabled={!!wrong}>Speichern</button>
+          <button className="primary" disabled={!!wrong}><Icon name="check" />Speichern</button>
         </footer>
       </form>
     </Dialog>
@@ -92,7 +93,7 @@ export function AddAccountDialog({ onClose, onSettings }: { onClose(): void; onS
         }}>
           <AccountFields value={draft} onChange={setDraft} />
           {wrong && <p className="problem">{wrong}</p>}
-          <footer><button className="primary" disabled={!!wrong}>Konto anlegen</button></footer>
+          <footer><button className="primary" disabled={!!wrong}><Icon name="add" />Konto anlegen</button></footer>
         </form>
       </Dialog>
     );
@@ -197,7 +198,7 @@ function ConnectDirect({ onClose }: { onClose(): void }) {
         <Field label="PIN"><input type="password" autoComplete="off" value={form.pin} onChange={(e) => setForm({ ...form, pin: e.target.value })} /></Field>
         <label className="check"><input type="checkbox" checked={form.savePin} onChange={(e) => setForm({ ...form, savePin: e.target.checked })} /> PIN verschlüsselt im Tresor speichern</label>
         <p className="muted">Deine PIN geht nur an die Adresse, die hier steht. Prüfe sie, bevor du verbindest. Ohne gespeicherte PIN fragt HoneyHoney bei jedem Abruf danach.</p>
-        <footer><button className="primary" disabled={!form.blz || !form.url || !form.userId || !form.pin}>Verbinden</button></footer>
+        <footer><button className="primary" disabled={!form.blz || !form.url || !form.userId || !form.pin}><Icon name="link" />Verbinden</button></footer>
       </form>
     </Dialog>
   );

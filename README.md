@@ -72,3 +72,5 @@ npm run test:app   # klickt die gebaute App durch (braucht Playwright: npm i -g 
 ```
 
 Der nachgestellte Server folgt der veröffentlichten [Schnittstelle von Enable Banking](https://enablebanking.com/docs/api/reference/). Gegen den echten Dienst wurde noch nicht getestet.
+
+Die Symbole in der Oberfläche sind [Material Symbols](https://fonts.google.com/icons) von Google (Apache-Lizenz 2.0). Sie liegen in der App, es wird nichts aus dem Netz geladen.

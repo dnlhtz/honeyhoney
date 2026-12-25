@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Data } from '../core/types.ts';
 import { reduce, type Action } from '../core/store.ts';
 import type { Api, BankState } from '../main/api.ts';
+import { Icon } from './icons.tsx';
 
 declare global {
   interface Window {
@@ -73,7 +74,7 @@ export function StoreProvider({ initial, children }: { initial: Data; children: 
       {toast && (
         <div key={toast.text} popover="manual" ref={(el) => el?.showPopover()} className={`toast${toast.error ? ' error' : ''}`} role={toast.error ? 'alert' : 'status'}>
           <span>{toast.text}</span>
-          <button onClick={() => setToast(undefined)} aria-label="Meldung schließen">×</button>
+          <button onClick={() => setToast(undefined)} aria-label="Meldung schließen"><Icon name="close" /></button>
         </div>
       )}
     </StoreContext.Provider>

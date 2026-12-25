@@ -5,6 +5,7 @@ import { daysBetween, today } from '../core/dates.ts';
 import { budgetState } from '../core/reports.ts';
 import { newId, useStore } from './state.tsx';
 import { AmountInput, CategorySelect, ConfirmButton, Dialog, Empty, Field } from './parts.tsx';
+import { Icon } from './icons.tsx';
 
 export function Budgets({ onOpen }: { onOpen(query: string): void }) {
   const { data } = useStore();
@@ -13,7 +14,7 @@ export function Budgets({ onOpen }: { onOpen(query: string): void }) {
   const create = () => setEditing({ id: newId(), categoryId: '', amount: 0, period: 'monat' });
   return (
     <div className="view scroll">
-      <header className="head"><h1>Budgets</h1><button onClick={create}>Budget anlegen</button></header>
+      <header className="head"><h1>Budgets</h1><button onClick={create}><Icon name="add" />Budget anlegen</button></header>
       {!data.budgets.length && <Empty title="Noch kein Budget"><p>Ein Budget begrenzt, was du in einer Kategorie ausgeben willst. Unterkategorien zählen mit.</p></Empty>}
       <ul className="budgets">
         {data.budgets.map((b) => {
@@ -26,7 +27,7 @@ export function Budgets({ onOpen }: { onOpen(query: string): void }) {
               <div className="budget-top">
                 <button className="link strong" onClick={() => onOpen(`kategorie:"${category?.name}"`)}>{category?.name}</button>
                 <span className="muted">{period.label}</span>
-                <button className="link" onClick={() => setEditing(b)}>Bearbeiten</button>
+                <button className="link" onClick={() => setEditing(b)}><Icon name="edit" />Bearbeiten</button>
               </div>
               <div className="comb" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round(share * 100))} aria-label={`${category?.name}: verbraucht`}>
                 <i style={{ width: `${Math.min(100, share * 100)}%` }} />
@@ -58,8 +59,8 @@ function BudgetDialog({ budget, onClose }: { budget: Budget; onClose(): void }) 
           <select value={draft.period} onChange={(e) => setDraft({ ...draft, period: e.target.value as BudgetPeriod })}><option value="monat">Jeden Monat</option><option value="quartal">Jedes Quartal</option><option value="jahr">Jedes Jahr</option></select>
         </Field>
         <footer>
-          {exists && <ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'budget/delete', id: budget.id })).then((ok) => ok && onClose())}>Löschen</ConfirmButton>}
-          <button className="primary" disabled={!draft.categoryId || draft.amount <= 0}>Speichern</button>
+          {exists && <ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'budget/delete', id: budget.id })).then((ok) => ok && onClose())}><Icon name="delete" />Löschen</ConfirmButton>}
+          <button className="primary" disabled={!draft.categoryId || draft.amount <= 0}><Icon name="check" />Speichern</button>
         </footer>
       </form>
     </Dialog>

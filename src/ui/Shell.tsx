@@ -15,6 +15,7 @@ import { Categories } from './categories.tsx';
 import { Statements } from './statements.tsx';
 import { SettingsView } from './settings.tsx';
 import { Welcome } from './welcome.tsx';
+import { Icon, type IconName } from './icons.tsx';
 
 export type View =
   | { page: 'umsaetze'; accountId?: string; query?: string }
@@ -22,9 +23,10 @@ export type View =
   | { page: 'zahlungen'; draft?: PaymentFields };
 
 const PAGES = [
-  ['zahlungen', 'Zahlungen'], ['wertpapiere', 'Wertpapiere'], ['auswertung', 'Auswertung'], ['budgets', 'Budgets'], ['kategorien', 'Kategorien und Regeln'],
-  ['dokumente', 'Kontoauszüge'], ['einstellungen', 'Einstellungen'],
+  ['zahlungen', 'Zahlungen', 'send'], ['wertpapiere', 'Wertpapiere', 'show_chart'], ['auswertung', 'Auswertung', 'donut_small'], ['budgets', 'Budgets', 'savings'], ['kategorien', 'Kategorien und Regeln', 'sell'],
+  ['dokumente', 'Kontoauszüge', 'description'], ['einstellungen', 'Einstellungen', 'settings'],
 ] as const;
+const ACCOUNT_ICONS: Record<Account['type'], IconName> = { giro: 'account_balance', spar: 'savings', kreditkarte: 'credit_card', depot: 'show_chart', darlehen: 'real_estate_agent', bar: 'payments', sonstige: 'wallet' };
 
 export function Shell() {
   const { data, dispatch, bank, attempt } = useStore();
@@ -51,7 +53,7 @@ export function Shell() {
       <nav className="side" aria-label="Konten und Bereiche">
         <div className="side-scroll">
           <button className={`total${view.page === 'umsaetze' && !view.accountId ? ' on' : ''}`} onClick={() => setView({ page: 'umsaetze' })}>
-            <span>Alle Konten</span>
+            <span><Icon name="account_balance_wallet" />Alle Konten</span>
             <Money cents={total} />
           </button>
           {groups.map(([group, accounts]) => (
@@ -72,17 +74,17 @@ export function Shell() {
                   onClick={() => setView({ page: 'umsaetze', accountId: a.id })}
                   onDoubleClick={() => setEditing(a)}
                 >
-                  <span>{a.name}</span>
+                  <span><Icon name={ACCOUNT_ICONS[a.type]} />{a.name}</span>
                   <Money cents={balances.get(a.id)!} currency={a.currency} />
                 </button>
               ))}
             </section>
           ))}
-          <button className="add" onClick={() => setAdding(true)}>Konto hinzufügen</button>
+          <button className="add" onClick={() => setAdding(true)}><span><Icon name="add" />Konto hinzufügen</span></button>
           <hr />
-          {PAGES.map(([page, label]) => (
+          {PAGES.map(([page, label, icon]) => (
             <button key={page} className={`page${view.page === page ? ' on' : ''}`} onClick={() => setView({ page })}>
-              <span>{label}</span>
+              <span><Icon name={icon} />{label}</span>
               {page === 'zahlungen' && openPayments > 0 && <b>{openPayments}</b>}
             </button>
           ))}
@@ -92,7 +94,7 @@ export function Shell() {
       <main>
         {bank.problems.length > 0 && (
           <div className="banner" role="alert">
-            <strong>Nicht alle Banken wurden aktualisiert.</strong>
+            <strong><Icon name="warning" />Nicht alle Banken wurden aktualisiert.</strong>
             {bank.problems.map((p) => <span key={p}>{p}</span>)}
           </div>
         )}
@@ -158,9 +160,9 @@ function BankStatus({ canSync }: { canSync: boolean }) {
         {bank.question && <p>Die Bank wartet auf deine Antwort.</p>}
         {bank.waiting && <p>Gib den Vorgang im Browser frei. Am Ende steht dort eine Seite, die nicht lädt. Kopiere ihre Adresse aus der Adresszeile und übernimm sie hier.</p>}
         <div className="row">
-          {bank.waiting && <button onClick={() => void attempt(api.finishBankPage)}>Kopierte Adresse übernehmen</button>}
-          {bank.waiting && <button onClick={() => void attempt(api.reopenBankPage)}>Seite erneut öffnen</button>}
-          <button onClick={() => void api.cancelBank()}>Nicht mehr warten</button>
+          {bank.waiting && <button onClick={() => void attempt(api.finishBankPage)}><Icon name="content_paste" />Kopierte Adresse übernehmen</button>}
+          {bank.waiting && <button onClick={() => void attempt(api.reopenBankPage)}><Icon name="open_in_new" />Seite erneut öffnen</button>}
+          <button onClick={() => void api.cancelBank()}><Icon name="close" />Nicht mehr warten</button>
         </div>
       </div>
     );
@@ -168,7 +170,7 @@ function BankStatus({ canSync }: { canSync: boolean }) {
   if (!canSync) return null;
   return (
     <div className="sync">
-      <button onClick={() => void attempt(api.sync, 'Umsätze abgerufen')}>Umsätze abrufen</button>
+      <button onClick={() => void attempt(api.sync, 'Umsätze abgerufen')}><Icon name="sync" />Umsätze abrufen</button>
       {data.lastSync && <small>Stand {new Date(data.lastSync).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}</small>}
     </div>
   );

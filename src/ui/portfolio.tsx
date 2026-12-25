@@ -8,6 +8,7 @@ import { decodeText } from '../core/import.ts';
 import { api, newId, useStore } from './state.tsx';
 import { AmountInput, ConfirmButton, Dialog, Empty, Field, Money, seriesColor } from './parts.tsx';
 import { BalanceChart, IncomeChart } from './charts.tsx';
+import { Icon } from './icons.tsx';
 
 const number = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 4 });
 const percent = new Intl.NumberFormat('de-DE', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' });
@@ -71,27 +72,27 @@ export function Portfolio({ account, onEdit, onAdd }: { account?: Account; onEdi
   };
 
   if (!depots.length) {
-    return <Empty title="Noch kein Depot"><p>Lege ein Depot an und trage Käufe, Verkäufe und Dividenden ein oder importiere sie als CSV.</p><button className="primary" onClick={onAdd}>Konto hinzufügen</button></Empty>;
+    return <Empty title="Noch kein Depot"><p>Lege ein Depot an und trage Käufe, Verkäufe und Dividenden ein oder importiere sie als CSV.</p><button className="primary" onClick={onAdd}><Icon name="add" />Konto hinzufügen</button></Empty>;
   }
   return (
     <div className="view scroll">
       <header className="head">
-        <div><h1>{account?.name ?? 'Wertpapiere'}</h1>{onEdit && <button className="link" onClick={onEdit}>Konto bearbeiten</button>}</div>
+        <div><h1>{account?.name ?? 'Wertpapiere'}</h1>{onEdit && <button className="link" onClick={onEdit}><Icon name="edit" />Konto bearbeiten</button>}</div>
         <strong className="balance"><Money cents={total} /></strong>
       </header>
       <div className="tools">
         <select aria-label="Zeitraum" value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)}>{Object.entries(PERIODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <span className="grow" />
-        <button className="primary" onClick={() => setEditing(blank())}>Buchung eintragen</button>
-        {held.length > 0 && <button onClick={() => void attempt(async () => { const message = await updateQuotes(); void attempt(async () => {}, message); })}>Kurse abrufen</button>}
-        {held.length > 0 && <button onClick={() => setPricing(true)}>Kurse eintragen</button>}
-        <button onClick={() => fileInput.current?.click()}>Importieren</button>
+        <button className="primary" onClick={() => setEditing(blank())}><Icon name="add" />Buchung eintragen</button>
+        {held.length > 0 && <button onClick={() => void attempt(async () => { const message = await updateQuotes(); void attempt(async () => {}, message); })}><Icon name="sync" />Kurse abrufen</button>}
+        {held.length > 0 && <button onClick={() => setPricing(true)}><Icon name="edit_note" />Kurse eintragen</button>}
+        <button onClick={() => fileInput.current?.click()}><Icon name="upload" />Importieren</button>
         <input ref={fileInput} type="file" hidden data-testid="import-trades" accept=".csv,.txt" onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
           if (file) void attempt(async () => { const message = await importFile(file); void attempt(async () => {}, message); });
         }} />
-        {trades.length > 0 && <button onClick={() => void attempt(() => api.saveFile(`${account?.name ?? 'Wertpapiere'} ${now}.csv`, new TextEncoder().encode(`\uFEFF${exportTrades(trades)}`)), 'Datei gesichert')}>Exportieren</button>}
+        {trades.length > 0 && <button onClick={() => void attempt(() => api.saveFile(`${account?.name ?? 'Wertpapiere'} ${now}.csv`, new TextEncoder().encode(`\uFEFF${exportTrades(trades)}`)), 'Datei gesichert')}><Icon name="download" />Exportieren</button>}
       </div>
       {!trades.length ? <Empty title="Noch keine Buchungen"><p>Trage deinen ersten Kauf ein oder importiere eine CSV-Datei mit den Spalten Datum, ISIN, Name, Typ, Transaktion, Preis, Anzahl, Gebühren, Steuern.</p></Empty> : (
         <>
@@ -162,7 +163,7 @@ export function Portfolio({ account, onEdit, onAdd }: { account?: Account; onEdi
                     <td className="num">{!isIncome(t.kind) && number.format(t.quantity)}</td>
                     <td className="num">{!isIncome(t.kind) && formatMoney(Math.round(t.price * 100))}</td>
                     <td className="num"><Money cents={t.amount} /><small>{t.fees + t.taxes > 0 && `${formatMoney(t.fees + t.taxes)} Gebühren und Steuern`}</small></td>
-                    <td className="num"><button className="link" onClick={() => setEditing(t)}>Bearbeiten</button></td>
+                    <td className="num"><button className="link" onClick={() => setEditing(t)}><Icon name="edit" />Bearbeiten</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -235,8 +236,8 @@ function TradeDialog({ initial, depots, isNew, onClose }: { initial: Trade; depo
         </div>
         {tried && problems.length > 0 && <ul className="problem" role="alert">{problems.map((x) => <li key={x}>{x}</li>)}</ul>}
         <footer>
-          {!isNew && <ConfirmButton confirm="Buchung wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'trade/delete', id: t.id })).then((ok) => ok && onClose())}>Löschen</ConfirmButton>}
-          <button className="primary">Speichern</button>
+          {!isNew && <ConfirmButton confirm="Buchung wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'trade/delete', id: t.id })).then((ok) => ok && onClose())}><Icon name="delete" />Löschen</ConfirmButton>}
+          <button className="primary"><Icon name="check" />Speichern</button>
         </footer>
       </form>
     </Dialog>
@@ -250,7 +251,7 @@ export function BankDepot({ account, onEdit }: { account: Account; onEdit(): voi
   return (
     <div className="view scroll">
       <header className="head">
-        <div><h1>{account.name}</h1><button className="link" onClick={onEdit}>Konto bearbeiten</button></div>
+        <div><h1>{account.name}</h1><button className="link" onClick={onEdit}><Icon name="edit" />Konto bearbeiten</button></div>
         <strong className="balance"><Money cents={account.balance} /></strong>
       </header>
       {!rows.length ? <Empty title="Kein Bestand">Die Bank hat für dieses Depot keine Wertpapiere gemeldet.</Empty> : (
@@ -307,7 +308,7 @@ function QuotesDialog({ held, onClose }: { held: { key: string; name: string; is
             </div>
           ))}
         </div>
-        <footer><button className="primary" disabled={(!quotes.length && !changed.length) || !date}>Speichern</button></footer>
+        <footer><button className="primary" disabled={(!quotes.length && !changed.length) || !date}><Icon name="check" />Speichern</button></footer>
       </form>
     </Dialog>
   );

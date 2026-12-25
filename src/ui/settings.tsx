@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { McpInfo } from '../main/api.ts';
 import { api, useStore } from './state.tsx';
 import { ConfirmButton, Field } from './parts.tsx';
+import { Icon } from './icons.tsx';
 
 export function SettingsView() {
   const { data, dispatch, attempt } = useStore();
@@ -54,7 +55,7 @@ export function SettingsView() {
         <h2>Banken direkt verbinden (FinTS)</h2>
         <p className="muted">Viele deutsche Banken lassen sich ohne Zwischendienst verbinden, mit Anmeldename, PIN und TAN. Dafür verlangt die Deutsche Kreditwirtschaft eine kostenlose Registrierung der App. Das Formular findest du auf fints.org unter „Produktregistrierung“. Die Nummer bleibt verschlüsselt im Tresor.</p>
         <Field label="Registrierungsnummer"><input value={productId} spellCheck={false} autoComplete="off" onChange={(e) => setProductId(e.target.value)} /></Field>
-        <button disabled={productId.trim() === savedProduct}>Speichern</button>
+        <button disabled={productId.trim() === savedProduct}><Icon name="check" />Speichern</button>
       </form>
       <section>
         <h2>Verhalten</h2>
@@ -83,7 +84,7 @@ export function SettingsView() {
               <textarea readOnly rows={14} spellCheck={false} onFocus={(e) => e.target.select()} value={JSON.stringify({ honeyhoney: { command: 'npx', args: ['-y', 'mcp-remote', mcp.url, '--allow-http', '--header', 'Authorization:${HONEY_AUTH}'], env: { HONEY_AUTH: `Bearer ${mcp.token}` } } }, null, 2)} />
             </Field>
             <div className="row">
-              <ConfirmButton confirm="Bisheriges Kennwort ungültig machen" onConfirm={() => void attempt(async () => setMcp(await api.renewMcpToken()), 'Neues Kennwort erzeugt')}>Neues Kennwort erzeugen</ConfirmButton>
+              <ConfirmButton confirm="Bisheriges Kennwort ungültig machen" onConfirm={() => void attempt(async () => setMcp(await api.renewMcpToken()), 'Neues Kennwort erzeugt')}><Icon name="key" />Neues Kennwort erzeugen</ConfirmButton>
             </div>
             <p className="muted">Das Kennwort in diesen Zeilen öffnet den Zugang. Gib es nicht weiter.</p>
           </>
@@ -92,8 +93,8 @@ export function SettingsView() {
       <section>
         <h2>Tresor</h2>
         <div className="row">
-          <button onClick={() => void attempt(api.backup, 'Sicherung geschrieben')}>Sicherung anlegen</button>
-          <button onClick={() => void attempt(api.lock)}>Jetzt sperren</button>
+          <button onClick={() => void attempt(api.backup, 'Sicherung geschrieben')}><Icon name="cloud_upload" />Sicherung anlegen</button>
+          <button onClick={() => void attempt(api.lock)}><Icon name="lock" />Jetzt sperren</button>
         </div>
         <p className="muted">Eine Sicherung ist verschlüsselt und lässt sich auf dem Startbildschirm mit dem Passwort öffnen, das heute gilt.</p>
       </section>
@@ -108,13 +109,13 @@ export function SettingsView() {
         <Field label="Bisheriges Passwort"><input type="password" value={passwords.current} onChange={(e) => setPasswords({ ...passwords, current: e.target.value })} /></Field>
         <Field label="Neues Passwort" hint="Mindestens 10 Zeichen"><input type="password" value={passwords.next} onChange={(e) => setPasswords({ ...passwords, next: e.target.value })} /></Field>
         <Field label="Neues Passwort wiederholen"><input type="password" value={passwords.repeat} onChange={(e) => setPasswords({ ...passwords, repeat: e.target.value })} /></Field>
-        <button disabled={!passwords.current || !passwords.next}>Passwort ändern</button>
+        <button disabled={!passwords.current || !passwords.next}><Icon name="key" />Passwort ändern</button>
       </form>
       {data.accounts.some((a) => a.source.kind === 'demo') && (
         <section>
           <h2>Demodaten</h2>
           <p className="muted">Entfernt die erfundenen Konten. Ohne eigene Konten beginnt der Tresor danach leer.</p>
-          <ConfirmButton confirm="Demodaten wirklich entfernen" onConfirm={() => void attempt(() => dispatch({ type: 'demo/remove' }), 'Demodaten entfernt')}>Demodaten entfernen</ConfirmButton>
+          <ConfirmButton confirm="Demodaten wirklich entfernen" onConfirm={() => void attempt(() => dispatch({ type: 'demo/remove' }), 'Demodaten entfernt')}><Icon name="delete" />Demodaten entfernen</ConfirmButton>
         </section>
       )}
     </div>

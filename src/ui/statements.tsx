@@ -4,6 +4,7 @@ import { formatDate } from '../core/format.ts';
 import { isoDate } from '../core/dates.ts';
 import { api, newId, useStore } from './state.tsx';
 import { ConfirmButton, Dialog, Empty } from './parts.tsx';
+import { Icon } from './icons.tsx';
 
 export function Statements() {
   const { data, dispatch, attempt } = useStore();
@@ -34,7 +35,7 @@ export function Statements() {
         <h1>Kontoauszüge</h1>
         <div className="tools">
           <select aria-label="Ablegen bei" value={accountId} onChange={(e) => setAccountId(e.target.value)}>{data.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-          <button onClick={() => input.current?.click()}>PDF ablegen</button>
+          <button onClick={() => input.current?.click()}><Icon name="upload_file" />PDF ablegen</button>
           <input ref={input} type="file" hidden multiple accept="application/pdf" data-testid="pdf" onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ''; add(files); }} />
         </div>
       </header>
@@ -47,7 +48,7 @@ export function Statements() {
               {rows.map((s) => (
                 <tr key={s.id}>
                   <td><button className="link strong" onClick={() => show(s)}>{s.name}</button></td><td>{names.get(s.accountId)}</td><td>{formatDate(s.date)}</td>
-                  <td className="num"><ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => api.deleteStatement(s.id))}>Löschen</ConfirmButton></td>
+                  <td className="num"><ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => api.deleteStatement(s.id))}><Icon name="delete" />Löschen</ConfirmButton></td>
                 </tr>
               ))}
             </tbody>

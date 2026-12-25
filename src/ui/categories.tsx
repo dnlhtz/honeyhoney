@@ -4,6 +4,7 @@ import { categoryTree, conditionProblem, ruleMatches, withDescendants } from '..
 
 import { newId, useStore } from './state.tsx';
 import { CategoryName, CategorySelect, ConfirmButton, Dialog, Field, seriesColor } from './parts.tsx';
+import { Icon } from './icons.tsx';
 
 const seriesColorNames = ['Blau', 'Orange', 'Türkis', 'Gelb', 'Rosa', 'Grün', 'Violett', 'Rot'];
 const FIELDS: Record<RuleField, string> = { alles: 'Irgendein Feld', name: 'Name', zweck: 'Verwendungszweck', iban: 'IBAN', buchungstext: 'Buchungstext', glaeubiger: 'Gläubiger-ID', betrag: 'Betrag' };
@@ -22,7 +23,7 @@ export function Categories() {
   return (
     <div className="view columns">
       <section>
-        <header className="head"><h1>Kategorien</h1><button onClick={() => setCategory({ id: newId(), name: '', color: 0, inReports: true })}>Kategorie anlegen</button></header>
+        <header className="head"><h1>Kategorien</h1><button onClick={() => setCategory({ id: newId(), name: '', color: 0, inReports: true })}><Icon name="add" />Kategorie anlegen</button></header>
         <ul className="plain">
           {categoryTree(data.categories).map(({ category: c, depth }) => (
             <li key={c.id}>
@@ -35,7 +36,7 @@ export function Categories() {
         </ul>
       </section>
       <section>
-        <header className="head"><h1>Regeln</h1><button onClick={() => setRule({ id: newId(), categoryId: '', mode: 'alle', conditions: [{ field: 'name', op: 'enthaelt', value: '' }] })}>Regel anlegen</button></header>
+        <header className="head"><h1>Regeln</h1><button onClick={() => setRule({ id: newId(), categoryId: '', mode: 'alle', conditions: [{ field: 'name', op: 'enthaelt', value: '' }] })}><Icon name="add" />Regel anlegen</button></header>
         <p className="muted">Regeln ordnen Umsätze von selbst zu. Passen mehrere, gewinnt die oberste. Was du von Hand zuordnest, bleibt unberührt.</p>
         {data.rules.length === 0 && <p>Noch keine Regeln. Am schnellsten geht es über einen Umsatz und „Regel daraus machen“.</p>}
         <ol className="rules">
@@ -46,8 +47,8 @@ export function Categories() {
                 <CategoryName id={r.categoryId} categories={byId} />
               </button>
               <span className="order">
-                <button className="quiet" disabled={i === 0} aria-label="Regel nach oben" onClick={() => move(i, -1)}>↑</button>
-                <button className="quiet" disabled={i === data.rules.length - 1} aria-label="Regel nach unten" onClick={() => move(i, 1)}>↓</button>
+                <button className="quiet" disabled={i === 0} aria-label="Regel nach oben" onClick={() => move(i, -1)}><Icon name="arrow_upward" /></button>
+                <button className="quiet" disabled={i === data.rules.length - 1} aria-label="Regel nach unten" onClick={() => move(i, 1)}><Icon name="arrow_downward" /></button>
               </span>
             </li>
           ))}
@@ -84,8 +85,8 @@ function CategoryDialog({ category, onClose }: { category: Category; onClose(): 
         )}
         <label className="check"><input type="checkbox" checked={draft.inReports} onChange={(e) => setDraft({ ...draft, inReports: e.target.checked })} /> In Auswertungen zeigen</label>
         <footer>
-          {exists && <ConfirmButton confirm={own.size > 1 ? 'Mit Unterkategorien löschen' : 'Wirklich löschen'} onConfirm={() => void attempt(() => dispatch({ type: 'category/delete', id: category.id })).then((ok) => ok && onClose())}>Löschen</ConfirmButton>}
-          <button className="primary" disabled={!draft.name.trim()}>Speichern</button>
+          {exists && <ConfirmButton confirm={own.size > 1 ? 'Mit Unterkategorien löschen' : 'Wirklich löschen'} onConfirm={() => void attempt(() => dispatch({ type: 'category/delete', id: category.id })).then((ok) => ok && onClose())}><Icon name="delete" />Löschen</ConfirmButton>}
+          <button className="primary" disabled={!draft.name.trim()}><Icon name="check" />Speichern</button>
         </footer>
       </form>
     </Dialog>
@@ -120,15 +121,15 @@ export function RuleDialog({ rule, onClose }: { rule: Rule; onClose(): void }) {
               {(Object.keys(OPS) as RuleOp[]).filter((o) => (c.field === 'betrag' ? ['ist', 'groesser', 'kleiner'] : ['enthaelt', 'ist', 'muster', 'regex']).includes(o)).map((o) => <option key={o} value={o}>{OPS[o]}</option>)}
             </select>
             <input aria-label="Wert" value={c.value} placeholder={c.field === 'betrag' ? '-50,00' : ''} onChange={(e) => change(i, { value: e.target.value })} />
-            <button type="button" className="quiet" disabled={draft.conditions.length === 1} aria-label="Bedingung entfernen" onClick={() => setDraft({ ...draft, conditions: draft.conditions.toSpliced(i, 1) })}>×</button>
+            <button type="button" className="quiet" disabled={draft.conditions.length === 1} aria-label="Bedingung entfernen" onClick={() => setDraft({ ...draft, conditions: draft.conditions.toSpliced(i, 1) })}><Icon name="close" /></button>
           </div>
         ))}
-        <button type="button" onClick={() => setDraft({ ...draft, conditions: [...draft.conditions, { field: 'zweck', op: 'enthaelt', value: '' }] })}>Bedingung hinzufügen</button>
+        <button type="button" onClick={() => setDraft({ ...draft, conditions: [...draft.conditions, { field: 'zweck', op: 'enthaelt', value: '' }] })}><Icon name="add" />Bedingung hinzufügen</button>
         <Field label="Dann Kategorie"><CategorySelect value={draft.categoryId || undefined} empty="Auswählen" onChange={(id) => setDraft({ ...draft, categoryId: id ?? '' })} /></Field>
         <p className={problem ? 'problem' : 'muted'}>{problem ?? `Passt zurzeit auf ${hits} Umsätze.`}</p>
         <footer>
-          {exists && <ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'rule/delete', id: rule.id })).then((ok) => ok && onClose())}>Löschen</ConfirmButton>}
-          <button className="primary" disabled={!!problem}>Regel speichern</button>
+          {exists && <ConfirmButton confirm="Wirklich löschen" onConfirm={() => void attempt(() => dispatch({ type: 'rule/delete', id: rule.id })).then((ok) => ok && onClose())}><Icon name="delete" />Löschen</ConfirmButton>}
+          <button className="primary" disabled={!!problem}><Icon name="check" />Regel speichern</button>
         </footer>
       </form>
     </Dialog>

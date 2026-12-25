@@ -3,6 +3,7 @@ import type { Category } from '../core/types.ts';
 import { formatMoney, parseAmount, plainAmount } from '../core/format.ts';
 import { categoryTree, rootOf } from '../core/categories.ts';
 import { useStore } from './state.tsx';
+import { Icon } from './icons.tsx';
 
 export function Money({ cents, currency, tone = false }: { cents: number; currency?: string; tone?: boolean }) {
   return <span className={`money${tone && cents > 0 ? ' plus' : ''}`}>{formatMoney(cents, currency)}</span>;
@@ -16,7 +17,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
     <dialog ref={ref} className={wide ? 'wide' : undefined} aria-labelledby={label} onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <header>
         <h2 id={label}>{title}</h2>
-        <button className="quiet" onClick={onClose} aria-label="Schließen">×</button>
+        <button className="quiet" onClick={onClose} aria-label="Schließen"><Icon name="close" /></button>
       </header>
       {children}
     </dialog>
