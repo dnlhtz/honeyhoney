@@ -48,6 +48,22 @@ export function Transactions({ account, balance, initialQuery = '', onEdit, onPa
   const sum = shown.reduce((s, t) => s + t.amount, 0);
   const selected = shown.filter((t) => selection.has(t.id));
 
+  // ⌘A oder Strg+A wählt alles, was gerade in der Liste steht, auch aus dem Suchfeld heraus. In anderen Eingabefeldern markiert es wie gewohnt den Text.
+  const shownIds = useRef(shown);
+  shownIds.current = shown;
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'a' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      const typing = target?.closest('input, textarea, select, [contenteditable]');
+      if (document.querySelector('dialog[open]') || (typing && !(typing instanceof HTMLInputElement && typing.type === 'search'))) return;
+      e.preventDefault();
+      setSelection(new Set(shownIds.current.map((t) => t.id)));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const pick = (tx: Tx, e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
     if (e.shiftKey && anchor.current) {
       const a = shown.findIndex((t) => t.id === anchor.current);
@@ -119,6 +135,7 @@ export function Transactions({ account, balance, initialQuery = '', onEdit, onPa
         {(filtered || day) && shown.length > 0 && (
           <p className="found">
             {shown.length} Umsätze, zusammen <Money cents={sum} />
+            <button className="link" onClick={() => setSelection(new Set(shown.map((t) => t.id)))}>Alle auswählen ({navigator.platform.startsWith('Mac') ? '⌘A' : 'Strg+A'})</button>
             {day && <button className="link" onClick={() => setDay(undefined)}>{formatDate(day)} aufheben</button>}
           </p>
         )}

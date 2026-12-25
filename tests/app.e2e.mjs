@@ -52,7 +52,18 @@ try {
   await step('Suchen, auswählen, Notiz, Kategorie', async () => {
     await page.getByRole('searchbox').fill('hausverwaltung >500');
     await page.getByText(/^\d+ Umsätze, zusammen/).waitFor();
+    // Aus dem Suchfeld heraus wählt das Tastenkürzel alle gefundenen Umsätze, im Notizfeld markiert es nur den Text.
+    const found = Number(/^\d+/.exec(await page.locator('.found').innerText())[0]);
+    assert.ok(found > 1);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.getByRole('heading', { name: `${found} Umsätze ausgewählt` }).waitFor();
+    await shot(page, '02b-alle-ausgewaehlt');
+    await page.getByRole('button', { name: 'Auswahl aufheben' }).click();
     await page.locator('.tx').first().click();
+    await page.getByLabel('Notiz').fill('abc');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.getByLabel('Notiz').waitFor();
+    assert.equal(await page.getByRole('heading', { name: /Umsätze ausgewählt/ }).count(), 0);
     await page.getByLabel('Notiz').fill('geprüft');
     await page.getByLabel('Kategorie', { exact: true }).selectOption({ label: '\u2003Energie'.replace('Energie', 'Strom und Heizung') });
     await page.getByText('Wieder automatisch zuordnen').waitFor();
