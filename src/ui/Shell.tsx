@@ -10,6 +10,7 @@ import { Transactions } from './transactions.tsx';
 import { BankDepot, Portfolio } from './portfolio.tsx';
 import { Reports } from './reports.tsx';
 import { Budgets } from './budgets.tsx';
+import { Subscriptions } from './subscriptions.tsx';
 import { Payments } from './payments.tsx';
 import { Categories } from './categories.tsx';
 import { Statements } from './statements.tsx';
@@ -19,11 +20,11 @@ import { Icon, type IconName } from './icons.tsx';
 
 export type View =
   | { page: 'umsaetze'; accountId?: string; query?: string }
-  | { page: 'wertpapiere' | 'auswertung' | 'budgets' | 'kategorien' | 'dokumente' | 'einstellungen' }
+  | { page: 'wertpapiere' | 'auswertung' | 'abos' | 'budgets' | 'kategorien' | 'dokumente' | 'einstellungen' }
   | { page: 'zahlungen'; draft?: PaymentFields };
 
 const PAGES = [
-  ['zahlungen', 'Zahlungen', 'send'], ['wertpapiere', 'Wertpapiere', 'show_chart'], ['auswertung', 'Auswertung', 'donut_small'], ['budgets', 'Budgets', 'savings'], ['kategorien', 'Kategorien und Regeln', 'sell'],
+  ['zahlungen', 'Zahlungen', 'send'], ['wertpapiere', 'Wertpapiere', 'show_chart'], ['auswertung', 'Auswertung', 'donut_small'], ['abos', 'Abos', 'subscriptions'], ['budgets', 'Budgets', 'savings'], ['kategorien', 'Kategorien und Regeln', 'sell'],
   ['dokumente', 'Kontoauszüge', 'description'], ['einstellungen', 'Einstellungen', 'settings'],
 ] as const;
 const ACCOUNT_ICONS: Record<Account['type'], IconName> = { giro: 'account_balance', spar: 'savings', kreditkarte: 'credit_card', depot: 'show_chart', darlehen: 'real_estate_agent', bar: 'payments', sonstige: 'wallet' };
@@ -108,6 +109,7 @@ export function Shell() {
         ) : view.page === 'zahlungen' ? <Payments key={view.draft ? 'draft' : 'list'} draft={view.draft} />
         : view.page === 'wertpapiere' ? <Portfolio onAdd={() => setAdding(true)} />
         : view.page === 'auswertung' ? <Reports onOpen={(query) => setView({ page: 'umsaetze', query })} />
+        : view.page === 'abos' ? <Subscriptions onOpen={(query) => setView({ page: 'umsaetze', query })} />
         : view.page === 'budgets' ? <Budgets onOpen={(query) => setView({ page: 'umsaetze', query })} />
         : view.page === 'kategorien' ? <Categories />
         : view.page === 'dokumente' ? <Statements />

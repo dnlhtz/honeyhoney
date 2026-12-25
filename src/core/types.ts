@@ -223,6 +223,8 @@ export interface Data {
   /** Letzter Kursabruf. */
   quotesAt?: string;
   statements: Statement[];
+  /** Entscheidungen des Nutzers, ob eine regelmäßige Abbuchung ein Abo ist, je Kennung aus der Erkennung. */
+  subscriptionMarks: Record<string, 'abo' | 'kein'>;
   settings: Settings;
   lastSync?: string;
 }

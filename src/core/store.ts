@@ -4,7 +4,7 @@ import { categorize, defaultCategories, withDescendants } from './categories.ts'
 export function emptyData(): Data {
   return {
     version: 1, accounts: [], transactions: [], categories: defaultCategories(), rules: [], budgets: [], payments: [],
-    templates: [], holdings: [], trades: [], quotes: [], symbols: [], statements: [], settings: { autoLockMinutes: 10, syncOnOpen: false },
+    templates: [], holdings: [], trades: [], quotes: [], symbols: [], statements: [], subscriptionMarks: {}, settings: { autoLockMinutes: 10, syncOnOpen: false },
   };
 }
 
@@ -32,6 +32,8 @@ export type Action =
   | { type: 'rule/delete'; id: string }
   | { type: 'rule/order'; ids: string[] }
   | { type: 'budget/save'; budget: Budget }
+  /** Ohne `mark` gilt wieder die Erkennung. */
+  | { type: 'subscription/mark'; key: string; mark?: 'abo' | 'kein' }
   | { type: 'budget/delete'; id: string }
   | { type: 'payment/save'; payment: Payment }
   | { type: 'payment/delete'; id: string }
@@ -146,6 +148,10 @@ export function reduce(data: Data, action: Action): Data {
     case 'rule/order': {
       const place = (r: Rule) => (action.ids.includes(r.id) ? action.ids.indexOf(r.id) : action.ids.length);
       return recategorize({ ...data, rules: data.rules.toSorted((a, b) => place(a) - place(b)) });
+    }
+    case 'subscription/mark': {
+      const { [action.key]: _, ...rest } = data.subscriptionMarks;
+      return { ...data, subscriptionMarks: action.mark ? { ...rest, [action.key]: action.mark } : rest };
     }
     case 'budget/save': return { ...data, budgets: put(data.budgets, action.budget) };
     case 'budget/delete': return { ...data, budgets: drop(data.budgets, action.id) };

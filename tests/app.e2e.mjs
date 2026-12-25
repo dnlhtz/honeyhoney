@@ -104,6 +104,22 @@ try {
     await shot(page, '07-regel');
     await page.getByRole('button', { name: 'Regel speichern' }).click();
   });
+  await step('Abos werden erkannt und lassen sich umordnen', async () => {
+    await side.getByRole('button', { name: 'Abos' }).click();
+    await page.getByText(/Deine 2 Abos kosten zusammen 23,98\s€ im Monat, das sind 287,76\s€ im Jahr/).waitFor();
+    const abos = page.getByRole('table', { name: 'Abos', exact: true });
+    const other = page.getByRole('table', { name: 'Weitere regelmäßige Abbuchungen' });
+    await abos.getByRole('row', { name: /Filmkiste Streaming.*monatlich.*12,99/ }).waitFor();
+    await other.getByRole('row', { name: /Rundfunkbeitrag.*vierteljährlich/ }).waitFor();
+    assert.equal(await page.getByRole('row', { name: /Alex Beispiel|Supermarkt/ }).count(), 0);
+    await shot(page, '06b-abos');
+    await other.getByRole('row', { name: /Verkehrsbund Mitte/ }).getByRole('button', { name: 'Als Abo zählen' }).click();
+    await abos.getByRole('row', { name: /Verkehrsbund Mitte/ }).waitFor();
+    await page.getByText(/Deine 3 Abos kosten zusammen 72,98\s€ im Monat/).waitFor();
+    await abos.getByRole('button', { name: 'Klangwolke Musik' }).click();
+    await page.getByRole('searchbox').waitFor();
+    assert.equal(await page.getByRole('searchbox').inputValue(), 'Klangwolke Musik');
+  });
   await step('Demo-Überweisung geht an keine Bank', async () => {
     await side.getByRole('button', { name: 'Zahlungen' }).click();
     await page.getByRole('button', { name: 'Überweisung', exact: true }).click();

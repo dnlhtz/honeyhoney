@@ -74,3 +74,7 @@ npm run test:app   # klickt die gebaute App durch (braucht Playwright: npm i -g 
 Der nachgestellte Server folgt der veröffentlichten [Schnittstelle von Enable Banking](https://enablebanking.com/docs/api/reference/). Gegen den echten Dienst wurde noch nicht getestet.
 
 Die Symbole in der Oberfläche sind [Material Symbols](https://fonts.google.com/icons) von Google (Apache-Lizenz 2.0). Sie liegen in der App, es wird nichts aus dem Netz geladen.
+
+### Abos
+
+Der Bereich „Abos“ zeigt, was regelmäßig abgebucht wird und noch läuft, mit Rhythmus, nächstem erwarteten Termin und Kosten im Jahr. Erkannt wird ein Empfänger, der dreimal im gleichen Rhythmus abgebucht hat (jährlich reichen zwei Abbuchungen mit gleichem Betrag). Als Abo zählt, was nach Anbieter, Verwendungszweck oder Kategorie danach aussieht. Alles andere steht als feste Kosten darunter und lässt sich von Hand umordnen. Die Erkennung läuft in `src/core/subscriptions.ts` und schätzt nur: Ein neues Abo erscheint erst nach der dritten Abbuchung.

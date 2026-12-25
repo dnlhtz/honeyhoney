@@ -6,6 +6,7 @@ import { addDays, addMonths, monthEnd, periodAt } from '../src/core/dates.ts';
 import { categorize, defaultCategories, matches } from '../src/core/categories.ts';
 import { search } from '../src/core/search.ts';
 import { balanceHistory, balanceOf, budgetState, categorySums, monthlyFlow } from '../src/core/reports.ts';
+import { findSubscriptions } from '../src/core/subscriptions.ts';
 import { fillPlaceholders, findRecurring, paymentProblems, readPaymentText } from '../src/core/payments.ts';
 import { emptyData, reduce } from '../src/core/store.ts';
 import { decodeText, importText, withoutKnown } from '../src/core/import.ts';
@@ -207,5 +208,53 @@ describe('Demodaten', () => {
       expect(d.transactions.every((t) => t.date <= day && /^\d{4}-\d\d-\d\d$/.test(t.date) && Number.isInteger(t.amount))).toBe(true);
       expect(d.transactions.filter((t) => !t.categoryId).length).toBeLessThan(20);
     }
+  });
+});
+
+describe('Abos', () => {
+  const monthly = (name: string, amount: number, months: string[], more: Partial<Tx> = {}) => months.map((m) => tx({ date: `${m}-05`, name, amount, ...more }));
+  const year = ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06'];
+  const find = (transactions: Tx[], marks = {}, day = '2026-06-20') => findSubscriptions({ transactions, categories: defaultCategories(), subscriptionMarks: marks }, day);
+
+  it('erkennt Abos am Anbieter, am Zweck oder an der Kategorie und trennt sie von festen Kosten', () => {
+    const found = find([
+      ...monthly('NETFLIX.COM 4711 Amsterdam', -1399, year),
+      ...monthly('Filmkiste', -999, year, { purpose: 'Monatsabo' }),
+      ...monthly('Klangwolke', -1099, year, { categoryId: 'abos' }),
+      ...monthly('Hausverwaltung Ahornweg', -98000, year, { purpose: 'Miete' }),
+      ...monthly('Supermarkt', -2000, ['2026-01', '2026-03', '2026-06']),
+      ...monthly('Arbeitgeber', 300000, year),
+    ]);
+    expect(found.map((s) => [s.name, s.kind, s.rhythm, s.amount, s.perYear, s.next, s.since, s.count])).toEqual([
+      ['Hausverwaltung Ahornweg', 'fix', 1, 98000, 1176000, '2026-07-05', '2026-01-05', 6],
+      ['NETFLIX.COM 4711 Amsterdam', 'abo', 1, 1399, 16788, '2026-07-05', '2026-01-05', 6],
+      ['Klangwolke', 'abo', 1, 1099, 13188, '2026-07-05', '2026-01-05', 6],
+      ['Filmkiste', 'abo', 1, 999, 11988, '2026-07-05', '2026-01-05', 6],
+    ]);
+  });
+
+  it('kennt Jahresabos nach zwei Abbuchungen, Preiserhöhungen und mehrere Verträge beim selben Empfänger', () => {
+    const found = find([
+      tx({ date: '2025-06-01', name: 'Zeitung Jahresabo', amount: -12000 }), tx({ date: '2026-06-01', name: 'Zeitung Jahresabo', amount: -12000 }),
+      ...monthly('Spotify', -999, year.slice(0, 4)), ...monthly('Spotify', -1099, year.slice(4)),
+      ...monthly('PayPal Europe', -500, year, { purpose: 'Patreon' }), ...monthly('PayPal Europe', -4900, year.map((m) => m), { purpose: 'Fitnessstudio' }),
+      tx({ date: '2026-02-01', name: 'Einmal', amount: -5000 }), tx({ date: '2026-03-01', name: 'Einmal', amount: -5000 }),
+    ]);
+    expect(found.map((s) => [s.name, s.rhythm, s.amount, s.previousAmount])).toEqual([
+      ['PayPal Europe', 1, 4900, undefined], ['Spotify', 1, 1099, 999], ['Zeitung Jahresabo', 12, 12000, undefined], ['PayPal Europe', 1, 500, undefined],
+    ]);
+    expect(new Set(found.map((s) => s.key)).size).toBe(4);
+  });
+
+  it('vergisst beendete Abos und folgt der Entscheidung des Nutzers', () => {
+    const list = [...monthly('Netflix', -1399, year), ...monthly('Stadtwerke', -7400, year)];
+    expect(find(list, {}, '2026-09-01')).toEqual([]);
+    const [power, netflix] = find(list);
+    expect([power!.kind, power!.by, netflix!.kind]).toEqual(['fix', 'erkannt', 'abo']);
+    let data = reduce({ ...emptyData(), transactions: list }, { type: 'subscription/mark', key: power!.key, mark: 'abo' });
+    data = reduce(data, { type: 'subscription/mark', key: netflix!.key, mark: 'kein' });
+    expect(findSubscriptions(data, '2026-06-20').map((s) => [s.name, s.kind, s.by])).toEqual([['Stadtwerke', 'abo', 'hand'], ['Netflix', 'fix', 'hand']]);
+    data = reduce(data, { type: 'subscription/mark', key: netflix!.key });
+    expect(data.subscriptionMarks).toEqual({ [power!.key]: 'abo' });
   });
 });

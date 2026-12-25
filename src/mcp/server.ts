@@ -5,6 +5,7 @@ import { conditionProblem, withDescendants } from '../core/categories.ts';
 import { balanceOf, categorySums } from '../core/reports.ts';
 import { metrics, positions } from '../core/depot.ts';
 import { addDays, today } from '../core/dates.ts';
+import { findSubscriptions, RHYTHMS } from '../core/subscriptions.ts';
 
 /** Was der Server von der App braucht. Zahlungen und Bankzugänge sind bewusst nicht dabei. */
 export interface Host {
@@ -249,6 +250,19 @@ export const TOOLS: Record<string, Tool> = {
       return {
         von: from, bis: to, richtung: direction, summe: euro(rows.reduce((s, r) => s + r.amount, 0)),
         kategorien: rows.map((r) => ({ kategorie: r.category?.name ?? 'Ohne Kategorie', kategorieId: r.category?.id, betrag: euro(r.amount), darin: r.children.filter((c) => c.category.id !== r.category?.id).map((c) => ({ kategorie: c.category.name, kategorieId: c.category.id, betrag: euro(c.amount) })) })),
+      };
+    },
+  },
+  abos_auflisten: {
+    description: 'Regelmäßige Abbuchungen, die HoneyHoney erkannt hat und die noch laufen, mit Betrag, Rhythmus und Kosten im Jahr in Euro. art „abo“ sind Abos wie Streaming oder Software, „fix“ andere feste Kosten wie Miete.',
+    readOnly: true, properties: {},
+    run: (_, { data }) => {
+      const d = data();
+      const names = new Map(d.categories.map((c) => [c.id, c.name]));
+      const list = findSubscriptions(d);
+      return {
+        abosImMonat: euro(list.filter((s) => s.kind === 'abo').reduce((sum, s) => sum + s.perMonth, 0)),
+        abbuchungen: list.map((s) => ({ name: s.name, art: s.kind, betrag: euro(s.amount), rhythmus: RHYTHMS[s.rhythm], imJahr: euro(s.perYear), seit: s.since, zuletzt: s.last, naechsteErwartet: s.next, kategorie: names.get(s.categoryId ?? ''), vorherigerBetrag: s.previousAmount === undefined ? undefined : euro(s.previousAmount) })),
       };
     },
   },
