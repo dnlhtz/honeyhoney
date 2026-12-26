@@ -64,6 +64,8 @@ Noch nicht dabei: Daueraufträge, Lastschriften und Sammelüberweisungen an echt
 
 **Zahlungen:** Freigabe und TAN laufen auf der Seite der Bank. Ist das Ergebnis unbekannt, steht der Auftrag auf „unklar“ und lässt sich erst nach einer Prüfung des Status weiterbehandeln, damit nichts doppelt gesendet wird.
 
+Im Ordner [`split`](split/README.md) liegt HoneySplit, eine eigene Web-App für gemeinsame Kosten. Sie wird getrennt gebaut und ist noch nicht mit HoneyHoney verbunden.
+
 ## Tests
 
 ```sh
